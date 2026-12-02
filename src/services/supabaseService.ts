@@ -72,11 +72,12 @@ interface RawEquipmentRow {
 
 interface RawUserRow {
   id: string;
-  name: string;
-  email: string;
-  department: string;
-  phone: string;
-  role: string;
+  full_name?: string | null;
+  name?: string | null;
+  email?: string | null;
+  department?: string | null;
+  phone?: string | null;
+  role?: string | null;
 }
 
 interface RawBorrowRecordRow {
@@ -103,13 +104,14 @@ function unwrapSingle<T>(val: T | T[] | null | undefined): T | null {
   return Array.isArray(val) ? (val[0] ?? null) : val;
 }
 
-function mapUserRow(row: RawUserRow): UserAccount {
+export function mapUserRow(row: RawUserRow): UserAccount {
+  const displayName = (row.full_name ?? row.name ?? '').trim();
   return {
     id: row.id,
-    name: row.name,
-    email: row.email,
-    department: row.department,
-    phone: row.phone,
+    name: displayName || (row.email ?? 'ผู้ใช้งาน'),
+    email: row.email ?? '',
+    department: row.department ?? '',
+    phone: row.phone ?? '',
     role: row.role === UserRole.ADMIN ? UserRole.ADMIN : UserRole.USER,
   };
 }
@@ -135,6 +137,7 @@ function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
   const eq = unwrapSingle(row.equipment);
   const cat = eq ? unwrapSingle(eq.categories) : null;
   const borrower = unwrapSingle(row.borrower);
+  const borrowerName = (borrower?.full_name ?? borrower?.name ?? '').trim() || '-';
 
   return {
     id: row.id,
@@ -145,7 +148,7 @@ function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
     equipmentCategory: cat?.name ?? EquipmentCategory.CONFERENCE,
     equipmentLocation: eq?.location ?? '-',
     borrowerId: row.borrower_id,
-    borrowerName: borrower?.name ?? '-',
+    borrowerName,
     department: borrower?.department ?? '-',
     phone: borrower?.phone ?? '-',
     usageLocation: row.usage_location,
@@ -165,49 +168,187 @@ function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
   };
 }
 
-export async function fetchUserProfile(authUserId: string): Promise<UserAccount | null> {
+export function buildRegisterUserRow(payload: {
+  id: string;
+  email: string;
+  name: string;
+  department: string;
+  phone: string;
+}) {
+  return {
+    id: payload.id,
+    email: payload.email.trim(),
+    full_name: payload.name.trim(),
+    department: payload.department.trim(),
+    phone: payload.phone.trim(),
+    role: UserRole.USER,
+  };
+}
+
+export function buildFallbackUserRowFromAuth(
+  authUser: Pick<User, 'id' | 'email' | 'user_metadata'>,
+  fallbackEmail = ''
+) {
+  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+  const resolvedEmail = (authUser.email ?? fallbackEmail).trim();
+  const metaFullName =
+    typeof meta.full_name === 'string' && meta.full_name.trim()
+      ? meta.full_name.trim()
+      : typeof meta.name === 'string' && meta.name.trim()
+        ? meta.name.trim()
+        : '';
+  const emailPrefix = resolvedEmail.includes('@')
+    ? resolvedEmail.split('@')[0].trim()
+    : '';
+  const resolvedDept =
+    typeof meta.department === 'string' && meta.department.trim()
+      ? meta.department.trim()
+      : 'ไม่ระบุหน่วยงาน';
+  const resolvedPhone =
+    typeof meta.phone === 'string' && meta.phone.trim()
+      ? meta.phone.trim()
+      : '-';
+
+  return {
+    id: authUser.id,
+    email: resolvedEmail,
+    full_name: metaFullName || emailPrefix || 'ผู้ใช้งานระบบ',
+    department: resolvedDept,
+    phone: resolvedPhone,
+    role: UserRole.USER,
+  };
+}
+
+export function isGoogleAuthUser(
+  authUser: Pick<User, 'app_metadata' | 'identities'>
+): boolean {
+  const provider = authUser.app_metadata?.provider;
+  if (provider === 'google') return true;
+  if (Array.isArray(authUser.identities)) {
+    return authUser.identities.some((identity) => identity.provider === 'google');
+  }
+  return false;
+}
+
+function isMissingFullNameColumnError(error: unknown): boolean {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message: unknown }).message)
+        : '';
+  const lower = msg.toLowerCase();
+  return lower.includes('full_name') && (lower.includes('column') || lower.includes('schema cache'));
+}
+
+async function upsertUserRow(row: {
+  id: string;
+  email: string;
+  full_name: string;
+  department: string;
+  phone: string;
+  role: UserRole;
+}): Promise<UserAccount> {
   const client = requireSupabase();
-  const { data, error } = await client
+  const primary = await client
     .from('users')
-    .select('id, name, email, department, phone, role')
+    .upsert(row, { onConflict: 'id' })
+    .select('*')
+    .single();
+
+  if (!primary.error && primary.data) {
+    return mapUserRow(primary.data as RawUserRow);
+  }
+
+  if (primary.error && isMissingFullNameColumnError(primary.error)) {
+    const legacyFallback = await client
+      .from('users')
+      .upsert(
+        {
+          id: row.id,
+          email: row.email,
+          name: row.full_name,
+          department: row.department,
+          phone: row.phone,
+          role: row.role,
+        },
+        { onConflict: 'id' }
+      )
+      .select('*')
+      .single();
+
+    if (!legacyFallback.error && legacyFallback.data) {
+      return mapUserRow(legacyFallback.data as RawUserRow);
+    }
+    throw new Error(
+      translateSupabaseError(legacyFallback.error, 'ไม่สามารถบันทึกข้อมูลผู้ใช้งานได้')
+    );
+  }
+
+  throw new Error(
+    translateSupabaseError(primary.error, 'ไม่สามารถบันทึกข้อมูลผู้ใช้งานได้')
+  );
+}
+
+export async function fetchUserProfile(
+  authUserId: string,
+  email?: string
+): Promise<UserAccount | null> {
+  const client = requireSupabase();
+  const { data: byId, error: byIdError } = await client
+    .from('users')
+    .select('*')
     .eq('id', authUserId)
     .maybeSingle();
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถโหลดข้อมูลบัญชีผู้ใช้ได้'));
+  if (byIdError) {
+    throw new Error(translateSupabaseError(byIdError, 'ไม่สามารถโหลดข้อมูลบัญชีผู้ใช้ได้'));
   }
-  return data ? mapUserRow(data as RawUserRow) : null;
+  if (byId) {
+    return mapUserRow(byId as RawUserRow);
+  }
+
+  const cleanEmail = email?.trim();
+  if (cleanEmail) {
+    const { data: byEmail, error: byEmailError } = await client
+      .from('users')
+      .select('*')
+      .eq('email', cleanEmail)
+      .maybeSingle();
+
+    if (byEmailError) {
+      throw new Error(
+        translateSupabaseError(byEmailError, 'ไม่สามารถโหลดข้อมูลบัญชีผู้ใช้ได้')
+      );
+    }
+    if (byEmail) {
+      return mapUserRow(byEmail as RawUserRow);
+    }
+  }
+
+  return null;
 }
 
 export async function ensureUserProfileFromAuth(
   authUser: User
 ): Promise<UserAccount | null> {
-  const existing = await fetchUserProfile(authUser.id);
-  if (existing && existing.department.trim() && existing.phone.trim()) {
+  const existing = await fetchUserProfile(authUser.id, authUser.email);
+  if (existing) {
+    if (
+      isGoogleAuthUser(authUser) &&
+      (!existing.department.trim() || !existing.phone.trim())
+    ) {
+      return null;
+    }
     return existing;
   }
 
-  const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
-  const metaName =
-    typeof meta.name === 'string' && meta.name.trim()
-      ? meta.name.trim()
-      : typeof meta.full_name === 'string' && meta.full_name.trim()
-        ? meta.full_name.trim()
-        : '';
-  const metaDept = typeof meta.department === 'string' ? meta.department.trim() : '';
-  const metaPhone = typeof meta.phone === 'string' ? meta.phone.trim() : '';
-
-  if (metaName && metaDept && metaPhone && authUser.email) {
-    return upsertOwnUserProfile({
-      id: authUser.id,
-      email: authUser.email,
-      name: metaName,
-      department: metaDept,
-      phone: metaPhone,
-    });
+  if (isGoogleAuthUser(authUser)) {
+    return null;
   }
 
-  return null;
+  const fallbackRow = buildFallbackUserRowFromAuth(authUser);
+  return upsertUserRow(fallbackRow);
 }
 
 export async function upsertOwnUserProfile(payload: {
@@ -229,53 +370,80 @@ export async function upsertOwnUserProfile(payload: {
   }
 
   if (existing) {
-    const { data, error } = await client
+    const updateRes = await client
       .from('users')
       .update({
         email: payload.email.trim(),
-        name: payload.name.trim(),
+        full_name: payload.name.trim(),
         department: payload.department.trim(),
         phone: payload.phone.trim(),
       })
       .eq('id', payload.id)
-      .select('id, name, email, department, phone, role')
+      .select('*')
       .single();
 
-    if (error) {
-      throw new Error(translateSupabaseError(error, 'ไม่สามารถบันทึกข้อมูลโปรไฟล์ได้'));
+    if (!updateRes.error && updateRes.data) {
+      return mapUserRow(updateRes.data as RawUserRow);
     }
-    return mapUserRow(data as RawUserRow);
+
+    if (updateRes.error && isMissingFullNameColumnError(updateRes.error)) {
+      const legacyRes = await client
+        .from('users')
+        .update({
+          email: payload.email.trim(),
+          name: payload.name.trim(),
+          department: payload.department.trim(),
+          phone: payload.phone.trim(),
+        })
+        .eq('id', payload.id)
+        .select('*')
+        .single();
+
+      if (!legacyRes.error && legacyRes.data) {
+        return mapUserRow(legacyRes.data as RawUserRow);
+      }
+      throw new Error(
+        translateSupabaseError(legacyRes.error, 'ไม่สามารถบันทึกข้อมูลโปรไฟล์ได้')
+      );
+    }
+
+    throw new Error(
+      translateSupabaseError(updateRes.error, 'ไม่สามารถบันทึกข้อมูลโปรไฟล์ได้')
+    );
   }
 
-  const { data, error } = await client
-    .from('users')
-    .insert({
-      id: payload.id,
-      email: payload.email.trim(),
-      name: payload.name.trim(),
-      department: payload.department.trim(),
-      phone: payload.phone.trim(),
-      role: UserRole.USER,
-    })
-    .select('id, name, email, department, phone, role')
-    .single();
-
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถสร้างข้อมูลโปรไฟล์ผู้ใช้ได้'));
-  }
-  return mapUserRow(data as RawUserRow);
+  return upsertUserRow(buildRegisterUserRow(payload));
 }
 
-export async function signInWithEmail(email: string, password: string) {
+export async function signInWithEmail(
+  email: string,
+  password: string
+): Promise<{ userProfile: UserAccount }> {
   const client = requireSupabase();
+  const cleanEmail = email.trim();
   const { data, error } = await client.auth.signInWithPassword({
-    email: email.trim(),
+    email: cleanEmail,
     password,
   });
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถเข้าสู่ระบบได้'));
   }
-  return data;
+  if (!data.user) {
+    throw new Error('ไม่พบข้อมูลผู้ใช้งานหลังเข้าสู่ระบบ กรุณาลองใหม่อีกครั้ง');
+  }
+
+  const existing = await fetchUserProfile(
+    data.user.id,
+    data.user.email ?? cleanEmail
+  );
+  if (existing) {
+    return { userProfile: existing };
+  }
+
+  const created = await upsertUserRow(
+    buildFallbackUserRowFromAuth(data.user, cleanEmail)
+  );
+  return { userProfile: created };
 }
 
 export async function signUpWithEmail(payload: {
@@ -284,17 +452,23 @@ export async function signUpWithEmail(payload: {
   password: string;
   department: string;
   phone: string;
-}): Promise<{ needsEmailConfirmation: boolean; userProfile: UserAccount | null }> {
+}): Promise<UserAccount> {
   const client = requireSupabase();
+  const cleanEmail = payload.email.trim();
+  const cleanName = payload.name.trim();
+  const cleanDepartment = payload.department.trim();
+  const cleanPhone = payload.phone.trim();
+
   const { data, error } = await client.auth.signUp({
-    email: payload.email.trim(),
+    email: cleanEmail,
     password: payload.password,
     options: {
       emailRedirectTo: window.location.origin,
       data: {
-        name: payload.name.trim(),
-        department: payload.department.trim(),
-        phone: payload.phone.trim(),
+        full_name: cleanName,
+        name: cleanName,
+        department: cleanDepartment,
+        phone: cleanPhone,
       },
     },
   });
@@ -302,19 +476,46 @@ export async function signUpWithEmail(payload: {
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถสมัครสมาชิกได้'));
   }
-
-  if (data.session && data.user) {
-    const profile = await upsertOwnUserProfile({
-      id: data.user.id,
-      email: data.user.email ?? payload.email.trim(),
-      name: payload.name.trim(),
-      department: payload.department.trim(),
-      phone: payload.phone.trim(),
-    });
-    return { needsEmailConfirmation: false, userProfile: profile };
+  if (!data.user) {
+    throw new Error('ไม่สามารถสร้างบัญชีผู้ใช้งานได้ กรุณาลองใหม่อีกครั้ง');
   }
 
-  return { needsEmailConfirmation: true, userProfile: null };
+  const row = buildRegisterUserRow({
+    id: data.user.id,
+    email: data.user.email ?? cleanEmail,
+    name: cleanName,
+    department: cleanDepartment,
+    phone: cleanPhone,
+  });
+
+  if (data.session) {
+    return upsertUserRow(row);
+  }
+
+  // Try immediate upsert first (succeeds when RLS permits), otherwise sign in automatically
+  try {
+    const profile = await upsertUserRow(row);
+    try {
+      await client.auth.signInWithPassword({
+        email: cleanEmail,
+        password: payload.password,
+      });
+    } catch {
+      // Ignore if email confirmation blocks immediate password session
+    }
+    return profile;
+  } catch (upsertErr) {
+    const signInAttempt = await client.auth.signInWithPassword({
+      email: cleanEmail,
+      password: payload.password,
+    });
+    if (!signInAttempt.error && signInAttempt.data.user) {
+      return upsertUserRow(row);
+    }
+    throw upsertErr instanceof Error
+      ? upsertErr
+      : new Error('ไม่สามารถบันทึกข้อมูลผู้ใช้งานลงฐานข้อมูลได้');
+  }
 }
 
 export async function signInWithGoogleOAuth() {
@@ -382,7 +583,7 @@ export async function fetchAllUsers(): Promise<UserAccount[]> {
   const client = requireSupabase();
   const { data, error } = await client
     .from('users')
-    .select('id, name, email, department, phone, role')
+    .select('*')
     .order('created_at', { ascending: true });
 
   if (error) {
@@ -400,7 +601,7 @@ export async function updateUserRoleInDb(
     .from('users')
     .update({ role: nextRole })
     .eq('id', targetUserId)
-    .select('id, name, email, department, phone, role')
+    .select('*')
     .single();
 
   if (error) {
@@ -414,7 +615,7 @@ export async function fetchBorrowRecords(user: UserAccount): Promise<BorrowRecor
   let query = client
     .from('borrow_records')
     .select(
-      'id, request_code, equipment_id, borrower_id, usage_location, borrow_date, due_date, returned_date, purpose, status, user_return_note, return_condition, return_note, approved_by, equipment:equipment_id(id, code, name, location, category_id, categories(id, name)), borrower:borrower_id(id, name, department, phone)'
+      'id, request_code, equipment_id, borrower_id, usage_location, borrow_date, due_date, returned_date, purpose, status, user_return_note, return_condition, return_note, approved_by, equipment:equipment_id(id, code, name, location, category_id, categories(id, name)), borrower:borrower_id(*)'
     )
     .order('created_at', { ascending: false });
 

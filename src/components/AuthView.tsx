@@ -32,6 +32,7 @@ interface AuthViewProps {
     phone: string;
   }) => Promise<void>;
   onCancelGoogleProfile: () => Promise<void>;
+  onAuthFlowChange?: (active: boolean) => void;
   onAuthSuccess: (userProfile?: UserAccount | null) => Promise<void>;
 }
 
@@ -40,6 +41,7 @@ export function AuthView({
   pendingGoogleAuth = null,
   onCompleteGoogleProfile,
   onCancelGoogleProfile,
+  onAuthFlowChange,
   onAuthSuccess,
 }: AuthViewProps) {
   const [mode, setMode] = useState<'login' | 'register'>('login');
@@ -97,12 +99,14 @@ export function AuthView({
     }
     setErrors({});
     setSubmitting(true);
+    onAuthFlowChange?.(true);
     try {
-      await signInWithEmail(email, password);
-      await onAuthSuccess();
+      const { userProfile } = await signInWithEmail(email, password);
+      await onAuthSuccess(userProfile);
     } catch (err) {
       setAuthError(translateSupabaseError(err, 'ไม่สามารถเข้าสู่ระบบได้'));
     } finally {
+      onAuthFlowChange?.(false);
       setSubmitting(false);
     }
   };
@@ -137,26 +141,20 @@ export function AuthView({
 
     setErrors({});
     setSubmitting(true);
+    onAuthFlowChange?.(true);
     try {
-      const result = await signUpWithEmail({
+      const userProfile = await signUpWithEmail({
         name: regName,
         email,
         password,
         department: regDepartment,
         phone: regPhone,
       });
-
-      if (result.needsEmailConfirmation) {
-        setRegisterNotice(
-          `สมัครสมาชิกเรียบร้อยแล้ว กรุณายืนยันอีเมลที่ ${email.trim()} ในกล่องจดหมายของคุณก่อนเข้าสู่ระบบ`
-        );
-        setMode('login');
-      } else {
-        await onAuthSuccess(result.userProfile);
-      }
+      await onAuthSuccess(userProfile);
     } catch (err) {
       setAuthError(translateSupabaseError(err, 'ไม่สามารถสมัครสมาชิกได้'));
     } finally {
+      onAuthFlowChange?.(false);
       setSubmitting(false);
     }
   };

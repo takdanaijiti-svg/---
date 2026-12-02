@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
 import { CheckCircle2, Loader2, X } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
@@ -78,6 +78,8 @@ export default function App() {
     mode: 'user-request' | 'admin-confirm';
   } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const authFlowActiveRef = useRef<boolean>(false);
+  const currentUserIdRef = useRef<string | null>(null);
 
   const todayIso = formatIsoOffsetDays(0);
   const defaultBorrowDate = formatIsoOffsetDays(1);
@@ -120,6 +122,7 @@ export default function App() {
   const syncAuthUser = useCallback(
     async (authUser: User | null) => {
       if (!authUser) {
+        currentUserIdRef.current = null;
         setCurrentUser(null);
         setPendingGoogleAuth(null);
         setUsers([]);
@@ -127,6 +130,11 @@ export default function App() {
         setEquipment([]);
         setRecords([]);
         setViewRole(UserRole.USER);
+        setAuthLoading(false);
+        return;
+      }
+
+      if (currentUserIdRef.current === authUser.id) {
         setAuthLoading(false);
         return;
       }
@@ -146,17 +154,13 @@ export default function App() {
             email: authUser.email ?? '',
             defaultName,
           });
+          currentUserIdRef.current = null;
           setCurrentUser(null);
         } else {
+          currentUserIdRef.current = profile.id;
           setPendingGoogleAuth(null);
           setCurrentUser(profile);
-          setViewRole((prev) =>
-            profile.role === UserRole.ADMIN
-              ? prev === UserRole.ADMIN
-                ? UserRole.ADMIN
-                : profile.role
-              : UserRole.USER
-          );
+          setViewRole(profile.role);
           await loadAppData(profile);
         }
       } catch (err) {
@@ -177,14 +181,14 @@ export default function App() {
     let active = true;
 
     void supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
+      if (!active || authFlowActiveRef.current) return;
       void syncAuthUser(data.session?.user ?? null);
     });
 
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!active) return;
+      if (!active || authFlowActiveRef.current) return;
       void syncAuthUser(session?.user ?? null);
     });
 
@@ -194,15 +198,16 @@ export default function App() {
     };
   }, [syncAuthUser]);
 
-  const handleAuthSuccess = async (profileFromSignUp?: UserAccount | null) => {
-    if (profileFromSignUp) {
+  const handleAuthSuccess = async (profileFromAuth?: UserAccount | null) => {
+    if (profileFromAuth) {
+      currentUserIdRef.current = profileFromAuth.id;
       setPendingGoogleAuth(null);
-      setCurrentUser(profileFromSignUp);
-      setViewRole(profileFromSignUp.role);
+      setCurrentUser(profileFromAuth);
+      setViewRole(profileFromAuth.role);
       setUserTab('home');
       setAdminTab('overview');
-      await loadAppData(profileFromSignUp);
-      showToast(`ยินดีต้อนรับ, คุณ${profileFromSignUp.name}`);
+      await loadAppData(profileFromAuth);
+      showToast(`ยินดีต้อนรับ, คุณ${profileFromAuth.name}`);
       return;
     }
     if (!supabase) return;
@@ -220,6 +225,7 @@ export default function App() {
     phone: string;
   }) => {
     const profile = await upsertOwnUserProfile(payload);
+    currentUserIdRef.current = profile.id;
     setPendingGoogleAuth(null);
     setCurrentUser(profile);
     setViewRole(profile.role);
@@ -231,6 +237,7 @@ export default function App() {
   const handleLogout = async () => {
     try {
       await signOutSupabase();
+      currentUserIdRef.current = null;
       setCurrentUser(null);
       setPendingGoogleAuth(null);
       setViewRole(UserRole.USER);
@@ -431,6 +438,9 @@ export default function App() {
         pendingGoogleAuth={pendingGoogleAuth}
         onCompleteGoogleProfile={handleCompleteGoogleProfile}
         onCancelGoogleProfile={handleLogout}
+        onAuthFlowChange={(active) => {
+          authFlowActiveRef.current = active;
+        }}
         onAuthSuccess={handleAuthSuccess}
       />
     );

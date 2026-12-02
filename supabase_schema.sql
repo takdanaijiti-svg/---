@@ -7,12 +7,25 @@ create extension if not exists pgcrypto;
 create table if not exists public.users (
   id uuid primary key references auth.users(id) on delete cascade,
   email text not null unique,
-  name text not null,
+  full_name text not null,
   department text not null default '',
   phone text not null default '',
   role text not null default 'user' check (role in ('user', 'admin')),
   created_at timestamptz not null default now()
 );
+
+do $$
+begin
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'users' and column_name = 'name'
+  ) and not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'users' and column_name = 'full_name'
+  ) then
+    alter table public.users rename column name to full_name;
+  end if;
+end $$;
 
 -- 2. Categories table
 create table if not exists public.categories (
