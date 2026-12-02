@@ -52,18 +52,15 @@ create table if not exists public.equipment (
 create table if not exists public.borrow_records (
   id uuid primary key default gen_random_uuid(),
   request_code text not null unique,
+  user_id uuid not null references public.users(id) on delete cascade,
   equipment_id bigint not null references public.equipment(id) on delete restrict,
-  borrower_id uuid not null references public.users(id) on delete cascade,
-  usage_location text not null,
-  borrow_date date not null,
-  due_date date not null,
-  returned_date date,
+  location text not null,
   purpose text not null,
+  borrow_date date not null,
+  return_due_date date not null,
+  actual_return_date date,
   status text not null default 'pending' check (status in ('pending', 'active', 'return_pending', 'returned', 'rejected')),
-  user_return_note text,
   return_condition text,
-  return_note text,
-  approved_by text,
   created_at timestamptz not null default now()
 );
 
@@ -161,20 +158,20 @@ drop policy if exists "borrow_records_select_own_or_admin" on public.borrow_reco
 create policy "borrow_records_select_own_or_admin"
   on public.borrow_records for select
   to authenticated
-  using (auth.uid() = borrower_id or public.is_admin());
+  using (auth.uid() = user_id or public.is_admin());
 
 drop policy if exists "borrow_records_insert_own_pending" on public.borrow_records;
 create policy "borrow_records_insert_own_pending"
   on public.borrow_records for insert
   to authenticated
-  with check (auth.uid() = borrower_id and status = 'pending');
+  with check (auth.uid() = user_id and status = 'pending');
 
 drop policy if exists "borrow_records_update_user_return_request" on public.borrow_records;
 create policy "borrow_records_update_user_return_request"
   on public.borrow_records for update
   to authenticated
-  using (auth.uid() = borrower_id and status = 'active')
-  with check (auth.uid() = borrower_id and status = 'return_pending');
+  using (auth.uid() = user_id and status = 'active')
+  with check (auth.uid() = user_id and status = 'return_pending');
 
 drop policy if exists "borrow_records_update_admin" on public.borrow_records;
 create policy "borrow_records_update_admin"
@@ -187,4 +184,4 @@ drop policy if exists "borrow_records_delete_own_pending_or_admin" on public.bor
 create policy "borrow_records_delete_own_pending_or_admin"
   on public.borrow_records for delete
   to authenticated
-  using ((auth.uid() = borrower_id and status = 'pending') or public.is_admin());
+  using ((auth.uid() = user_id and status = 'pending') or public.is_admin());

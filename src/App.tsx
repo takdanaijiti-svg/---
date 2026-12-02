@@ -98,23 +98,56 @@ export default function App() {
   const loadAppData = useCallback(
     async (profile: UserAccount) => {
       setDataLoading(true);
-      try {
-        const [loadedCategories, loadedEquipment, loadedRecords, loadedUsers] =
-          await Promise.all([
-            fetchCategories(),
-            fetchEquipment(),
-            fetchBorrowRecords(profile),
-            profile.role === UserRole.ADMIN ? fetchAllUsers() : Promise.resolve([]),
-          ]);
-        setCategories(loadedCategories);
-        setEquipment(loadedEquipment);
-        setRecords(loadedRecords);
-        setUsers(loadedUsers);
-      } catch (err) {
-        showToast(translateSupabaseError(err, 'ไม่สามารถโหลดข้อมูลจากฐานข้อมูลได้'));
-      } finally {
-        setDataLoading(false);
+      const errors: string[] = [];
+
+      const categoriesTask = fetchCategories()
+        .then((loadedCategories) => {
+          setCategories(loadedCategories);
+        })
+        .catch((err) => {
+          errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดหมวดหมู่อุปกรณ์ได้'));
+        });
+
+      const equipmentTask = fetchEquipment()
+        .then((loadedEquipment) => {
+          setEquipment(loadedEquipment);
+        })
+        .catch((err) => {
+          errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดรายการอุปกรณ์ได้'));
+        });
+
+      const recordsTask = fetchBorrowRecords(profile)
+        .then((loadedRecords) => {
+          setRecords(loadedRecords);
+        })
+        .catch((err) => {
+          errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดประวัติคำขอยืม-คืนได้'));
+        });
+
+      const usersTask =
+        profile.role === UserRole.ADMIN
+          ? fetchAllUsers()
+              .then((loadedUsers) => {
+                setUsers(loadedUsers);
+              })
+              .catch((err) => {
+                errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดรายชื่อผู้ใช้งานได้'));
+              })
+          : Promise.resolve().then(() => {
+              setUsers([]);
+            });
+
+      await Promise.allSettled([
+        categoriesTask,
+        equipmentTask,
+        recordsTask,
+        usersTask,
+      ]);
+
+      if (errors.length > 0) {
+        showToast(errors[0]);
       }
+      setDataLoading(false);
     },
     [showToast]
   );
