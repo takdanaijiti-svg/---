@@ -52,10 +52,12 @@ export interface EquipmentItem {
   id: string;
   code: string;
   name: string;
+  serialNumber?: string;
   categoryId?: string;
   category: EquipmentCategory | string;
   location: string;
   status: EquipmentStatus;
+  borrowCount?: number;
   description: string;
   accessories: string;
 }

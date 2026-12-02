@@ -53,18 +53,23 @@ export function translateSupabaseError(error: unknown, fallbackMessage: string):
 }
 
 interface RawCategoryRow {
-  id: string;
-  name: string;
+  id: string | number;
+  category_name?: string | null;
+  name?: string | null;
   description?: string | null;
 }
 
 interface RawEquipmentRow {
-  id: string;
-  code: string;
-  name: string;
-  category_id: string;
-  location: string;
-  status: string;
+  id: string | number;
+  asset_code?: string | null;
+  code?: string | null;
+  name?: string | null;
+  serial_number?: string | null;
+  category_id?: string | number | null;
+  storage_location?: string | null;
+  location?: string | null;
+  status?: string | null;
+  borrow_count?: number | null;
   description?: string | null;
   accessories?: string | null;
   categories?: RawCategoryRow | RawCategoryRow[] | null;
@@ -83,7 +88,7 @@ interface RawUserRow {
 interface RawBorrowRecordRow {
   id: string;
   request_code: string;
-  equipment_id: string;
+  equipment_id: string | number;
   borrower_id: string;
   usage_location: string;
   borrow_date: string;
@@ -104,6 +109,47 @@ function unwrapSingle<T>(val: T | T[] | null | undefined): T | null {
   return Array.isArray(val) ? (val[0] ?? null) : val;
 }
 
+export function normalizeEquipmentStatus(raw: unknown): EquipmentStatus {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (
+    value === EquipmentStatus.AVAILABLE ||
+    value === 'ว่าง' ||
+    value === 'พร้อมใช้งาน' ||
+    value === 'ready'
+  ) {
+    return EquipmentStatus.AVAILABLE;
+  }
+  if (
+    value === EquipmentStatus.BORROWED ||
+    value === 'in_use' ||
+    value === 'ถูกยืม' ||
+    value === 'กำลังถูกยืม' ||
+    value === 'ใช้งานอยู่'
+  ) {
+    return EquipmentStatus.BORROWED;
+  }
+  if (
+    value === EquipmentStatus.MAINTENANCE ||
+    value === 'ซ่อมบำรุง' ||
+    value === 'ส่งซ่อม'
+  ) {
+    return EquipmentStatus.MAINTENANCE;
+  }
+  if (value === EquipmentStatus.DAMAGED || value === 'ชำรุด') {
+    return EquipmentStatus.DAMAGED;
+  }
+  return EquipmentStatus.AVAILABLE;
+}
+
+export function mapCategoryRow(row: RawCategoryRow): CategoryItem {
+  const categoryName = String(row.category_name ?? row.name ?? '').trim();
+  return {
+    id: String(row.id),
+    name: categoryName || `หมวดหมู่ ${String(row.id)}`,
+    description: row.description ? String(row.description) : undefined,
+  };
+}
+
 export function mapUserRow(row: RawUserRow): UserAccount {
   const displayName = (row.full_name ?? row.name ?? '').trim();
   return {
@@ -116,20 +162,26 @@ export function mapUserRow(row: RawUserRow): UserAccount {
   };
 }
 
-function mapEquipmentRow(row: RawEquipmentRow): EquipmentItem {
+export function mapEquipmentRow(row: RawEquipmentRow): EquipmentItem {
   const categoryRel = unwrapSingle(row.categories);
+  const categoryName = String(
+    categoryRel?.category_name ?? categoryRel?.name ?? ''
+  ).trim();
   return {
-    id: row.id,
-    code: row.code,
-    name: row.name,
-    categoryId: row.category_id,
-    category: categoryRel?.name ?? EquipmentCategory.CONFERENCE,
-    location: row.location,
-    status: (Object.values(EquipmentStatus).includes(row.status as EquipmentStatus)
-      ? row.status
-      : EquipmentStatus.AVAILABLE) as EquipmentStatus,
-    description: row.description ?? '',
-    accessories: row.accessories ?? '',
+    id: String(row.id),
+    code: String(row.asset_code ?? row.code ?? '').trim() || '-',
+    name: String(row.name ?? '').trim() || '-',
+    serialNumber: row.serial_number ? String(row.serial_number).trim() : '',
+    categoryId:
+      row.category_id !== null && row.category_id !== undefined
+        ? String(row.category_id)
+        : undefined,
+    category: categoryName || 'ไม่ระบุหมวดหมู่',
+    location: String(row.storage_location ?? row.location ?? '').trim() || '-',
+    status: normalizeEquipmentStatus(row.status),
+    borrowCount: typeof row.borrow_count === 'number' ? row.borrow_count : 0,
+    description: row.description ? String(row.description) : '',
+    accessories: row.accessories ? String(row.accessories) : '',
   };
 }
 
@@ -138,15 +190,16 @@ function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
   const cat = eq ? unwrapSingle(eq.categories) : null;
   const borrower = unwrapSingle(row.borrower);
   const borrowerName = (borrower?.full_name ?? borrower?.name ?? '').trim() || '-';
+  const categoryName = String(cat?.category_name ?? cat?.name ?? '').trim();
 
   return {
     id: row.id,
     requestCode: row.request_code,
-    equipmentId: row.equipment_id,
-    equipmentCode: eq?.code ?? '-',
-    equipmentName: eq?.name ?? 'อุปกรณ์โสตทัศนศึกษา',
-    equipmentCategory: cat?.name ?? EquipmentCategory.CONFERENCE,
-    equipmentLocation: eq?.location ?? '-',
+    equipmentId: String(row.equipment_id),
+    equipmentCode: String(eq?.asset_code ?? eq?.code ?? '').trim() || '-',
+    equipmentName: String(eq?.name ?? '').trim() || 'อุปกรณ์โสตทัศนศึกษา',
+    equipmentCategory: categoryName || 'อุปกรณ์โสตทัศนศึกษา',
+    equipmentLocation: String(eq?.storage_location ?? eq?.location ?? '').trim() || '-',
     borrowerId: row.borrower_id,
     borrowerName,
     department: borrower?.department ?? '-',
@@ -230,7 +283,7 @@ export function isGoogleAuthUser(
   return false;
 }
 
-function isMissingFullNameColumnError(error: unknown): boolean {
+function isMissingColumnError(error: unknown, columnName: string): boolean {
   const msg =
     error instanceof Error
       ? error.message
@@ -238,7 +291,14 @@ function isMissingFullNameColumnError(error: unknown): boolean {
         ? String((error as { message: unknown }).message)
         : '';
   const lower = msg.toLowerCase();
-  return lower.includes('full_name') && (lower.includes('column') || lower.includes('schema cache'));
+  return (
+    lower.includes(columnName.toLowerCase()) &&
+    (lower.includes('column') || lower.includes('schema cache'))
+  );
+}
+
+function isMissingFullNameColumnError(error: unknown): boolean {
+  return isMissingColumnError(error, 'full_name');
 }
 
 async function upsertUserRow(row: {
@@ -553,30 +613,45 @@ export async function fetchCategories(): Promise<CategoryItem[]> {
   const client = requireSupabase();
   const { data, error } = await client
     .from('categories')
-    .select('id, name, description')
-    .order('name', { ascending: true });
+    .select('*')
+    .order('id', { ascending: true });
 
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถโหลดหมวดหมู่อุปกรณ์ได้'));
   }
-  return (data ?? []).map((row) => ({
-    id: String(row.id),
-    name: String(row.name),
-    description: row.description ? String(row.description) : undefined,
-  }));
+  return (data ?? []).map((row) => mapCategoryRow(row as unknown as RawCategoryRow));
 }
 
 export async function fetchEquipment(): Promise<EquipmentItem[]> {
   const client = requireSupabase();
-  const { data, error } = await client
+  const primary = await client
     .from('equipment')
-    .select('id, code, name, category_id, location, status, description, accessories, categories(id, name)')
-    .order('code', { ascending: true });
+    .select('*, categories(category_name)')
+    .order('id', { ascending: true });
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถโหลดรายการอุปกรณ์ได้'));
+  if (!primary.error) {
+    return (primary.data ?? []).map((row) =>
+      mapEquipmentRow(row as unknown as RawEquipmentRow)
+    );
   }
-  return (data ?? []).map((row) => mapEquipmentRow(row as unknown as RawEquipmentRow));
+
+  if (isMissingColumnError(primary.error, 'category_name')) {
+    const fallback = await client
+      .from('equipment')
+      .select('*, categories(*)')
+      .order('id', { ascending: true });
+
+    if (fallback.error) {
+      throw new Error(
+        translateSupabaseError(fallback.error, 'ไม่สามารถโหลดรายการอุปกรณ์ได้')
+      );
+    }
+    return (fallback.data ?? []).map((row) =>
+      mapEquipmentRow(row as unknown as RawEquipmentRow)
+    );
+  }
+
+  throw new Error(translateSupabaseError(primary.error, 'ไม่สามารถโหลดรายการอุปกรณ์ได้'));
 }
 
 export async function fetchAllUsers(): Promise<UserAccount[]> {
@@ -615,7 +690,7 @@ export async function fetchBorrowRecords(user: UserAccount): Promise<BorrowRecor
   let query = client
     .from('borrow_records')
     .select(
-      'id, request_code, equipment_id, borrower_id, usage_location, borrow_date, due_date, returned_date, purpose, status, user_return_note, return_condition, return_note, approved_by, equipment:equipment_id(id, code, name, location, category_id, categories(id, name)), borrower:borrower_id(*)'
+      'id, request_code, equipment_id, borrower_id, usage_location, borrow_date, due_date, returned_date, purpose, status, user_return_note, return_condition, return_note, approved_by, equipment:equipment_id(*, categories(*)), borrower:borrower_id(*)'
     )
     .order('created_at', { ascending: false });
 
@@ -635,31 +710,59 @@ async function resolveCategoryId(
   preferredId?: string,
   categories: CategoryItem[] = []
 ): Promise<string> {
-  if (preferredId && categories.some((c) => c.id === preferredId)) {
+  if (preferredId && categories.some((c) => String(c.id) === String(preferredId))) {
     return preferredId;
   }
   const matched = categories.find((c) => c.name === categoryName);
   if (matched) return matched.id;
 
   const client = requireSupabase();
-  const { data: existing } = await client
+  const { data: existingByCatName, error: errByCatName } = await client
+    .from('categories')
+    .select('id')
+    .eq('category_name', categoryName)
+    .maybeSingle();
+
+  if (!errByCatName && existingByCatName?.id !== undefined) {
+    return String(existingByCatName.id);
+  }
+
+  const { data: existingByName } = await client
     .from('categories')
     .select('id')
     .eq('name', categoryName)
     .maybeSingle();
 
-  if (existing?.id) return String(existing.id);
+  if (existingByName?.id !== undefined) return String(existingByName.id);
 
-  const { data: inserted, error } = await client
+  const insertPrimary = await client
     .from('categories')
-    .insert({ name: categoryName })
+    .insert({ category_name: categoryName })
     .select('id')
     .single();
 
-  if (error || !inserted) {
-    throw new Error(translateSupabaseError(error, 'ไม่พบหมวดหมู่อุปกรณ์ในฐานข้อมูล'));
+  if (!insertPrimary.error && insertPrimary.data) {
+    return String(insertPrimary.data.id);
   }
-  return String(inserted.id);
+
+  if (insertPrimary.error && isMissingColumnError(insertPrimary.error, 'category_name')) {
+    const insertLegacy = await client
+      .from('categories')
+      .insert({ name: categoryName })
+      .select('id')
+      .single();
+
+    if (!insertLegacy.error && insertLegacy.data) {
+      return String(insertLegacy.data.id);
+    }
+    throw new Error(
+      translateSupabaseError(insertLegacy.error, 'ไม่พบหมวดหมู่อุปกรณ์ในฐานข้อมูล')
+    );
+  }
+
+  throw new Error(
+    translateSupabaseError(insertPrimary.error, 'ไม่พบหมวดหมู่อุปกรณ์ในฐานข้อมูล')
+  );
 }
 
 export async function createEquipmentInDb(
@@ -668,25 +771,56 @@ export async function createEquipmentInDb(
 ): Promise<EquipmentItem> {
   const client = requireSupabase();
   const categoryId = await resolveCategoryId(item.category, item.categoryId, categories);
+  const parsedCategoryId = /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId;
 
-  const { data, error } = await client
+  const primary = await client
     .from('equipment')
     .insert({
-      code: item.code.trim().toUpperCase(),
+      asset_code: item.code.trim().toUpperCase(),
       name: item.name.trim(),
-      category_id: categoryId,
-      location: item.location.trim(),
+      serial_number: (item.serialNumber ?? '').trim() || null,
+      category_id: parsedCategoryId,
+      storage_location: item.location.trim(),
       status: item.status,
-      description: item.description.trim(),
-      accessories: item.accessories.trim(),
+      borrow_count: item.borrowCount ?? 0,
     })
-    .select('id, code, name, category_id, location, status, description, accessories, categories(id, name)')
+    .select('*, categories(*)')
     .single();
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถเพิ่มอุปกรณ์ลงฐานข้อมูลได้'));
+  if (!primary.error && primary.data) {
+    return mapEquipmentRow(primary.data as unknown as RawEquipmentRow);
   }
-  return mapEquipmentRow(data as unknown as RawEquipmentRow);
+
+  if (
+    primary.error &&
+    (isMissingColumnError(primary.error, 'asset_code') ||
+      isMissingColumnError(primary.error, 'storage_location'))
+  ) {
+    const legacy = await client
+      .from('equipment')
+      .insert({
+        code: item.code.trim().toUpperCase(),
+        name: item.name.trim(),
+        category_id: parsedCategoryId,
+        location: item.location.trim(),
+        status: item.status,
+        description: item.description.trim(),
+        accessories: item.accessories.trim(),
+      })
+      .select('*, categories(*)')
+      .single();
+
+    if (!legacy.error && legacy.data) {
+      return mapEquipmentRow(legacy.data as unknown as RawEquipmentRow);
+    }
+    throw new Error(
+      translateSupabaseError(legacy.error, 'ไม่สามารถเพิ่มอุปกรณ์ลงฐานข้อมูลได้')
+    );
+  }
+
+  throw new Error(
+    translateSupabaseError(primary.error, 'ไม่สามารถเพิ่มอุปกรณ์ลงฐานข้อมูลได้')
+  );
 }
 
 export async function updateEquipmentInDb(
@@ -695,26 +829,57 @@ export async function updateEquipmentInDb(
 ): Promise<EquipmentItem> {
   const client = requireSupabase();
   const categoryId = await resolveCategoryId(item.category, item.categoryId, categories);
+  const parsedCategoryId = /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId;
 
-  const { data, error } = await client
+  const primary = await client
     .from('equipment')
     .update({
-      code: item.code.trim().toUpperCase(),
+      asset_code: item.code.trim().toUpperCase(),
       name: item.name.trim(),
-      category_id: categoryId,
-      location: item.location.trim(),
+      serial_number: (item.serialNumber ?? '').trim() || null,
+      category_id: parsedCategoryId,
+      storage_location: item.location.trim(),
       status: item.status,
-      description: item.description.trim(),
-      accessories: item.accessories.trim(),
     })
     .eq('id', item.id)
-    .select('id, code, name, category_id, location, status, description, accessories, categories(id, name)')
+    .select('*, categories(*)')
     .single();
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้'));
+  if (!primary.error && primary.data) {
+    return mapEquipmentRow(primary.data as unknown as RawEquipmentRow);
   }
-  return mapEquipmentRow(data as unknown as RawEquipmentRow);
+
+  if (
+    primary.error &&
+    (isMissingColumnError(primary.error, 'asset_code') ||
+      isMissingColumnError(primary.error, 'storage_location'))
+  ) {
+    const legacy = await client
+      .from('equipment')
+      .update({
+        code: item.code.trim().toUpperCase(),
+        name: item.name.trim(),
+        category_id: parsedCategoryId,
+        location: item.location.trim(),
+        status: item.status,
+        description: item.description.trim(),
+        accessories: item.accessories.trim(),
+      })
+      .eq('id', item.id)
+      .select('*, categories(*)')
+      .single();
+
+    if (!legacy.error && legacy.data) {
+      return mapEquipmentRow(legacy.data as unknown as RawEquipmentRow);
+    }
+    throw new Error(
+      translateSupabaseError(legacy.error, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้')
+    );
+  }
+
+  throw new Error(
+    translateSupabaseError(primary.error, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้')
+  );
 }
 
 export async function deleteEquipmentInDb(equipmentId: string): Promise<void> {

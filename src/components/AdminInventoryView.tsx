@@ -12,7 +12,6 @@ import {
 } from 'lucide-react';
 import {
   CategoryItem,
-  EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
 } from '../types/equipment';
@@ -22,98 +21,103 @@ import { EquipmentStatusLabel } from './StatusBadge';
 
 interface AdminInventoryViewProps {
   equipment: EquipmentItem[];
-  categories?: CategoryItem[];
+  categories: CategoryItem[];
   onAddEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
   onUpdateEquipment: (item: EquipmentItem) => void;
   onDeleteEquipment: (id: string) => void;
 }
 
-const DEFAULT_CATEGORY_NAMES: string[] = Object.values(EquipmentCategory);
-
 export function AdminInventoryView({
   equipment,
-  categories = [],
+  categories,
   onAddEquipment,
   onUpdateEquipment,
   onDeleteEquipment,
 }: AdminInventoryViewProps) {
-  const categoryNames =
-    categories.length > 0 ? categories.map((c) => c.name) : DEFAULT_CATEGORY_NAMES;
-  const filterCategoryTabs = ['ทั้งหมด', ...categoryNames];
-
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<string>('ทั้งหมด');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<EquipmentItem | null>(null);
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState<string>(categoryNames[0] ?? EquipmentCategory.PROJECTOR);
-  const [formLocation, setFormLocation] = useState('ห้องโสตฯ ชั้น 2 · ตู้ A');
+  const [formSerialNumber, setFormSerialNumber] = useState('');
+  const [formCategoryId, setFormCategoryId] = useState<string>('');
+  const [formLocation, setFormLocation] = useState('');
   const [formStatus, setFormStatus] = useState<EquipmentStatus>(EquipmentStatus.AVAILABLE);
-  const [formDesc, setFormDesc] = useState('');
-  const [formAccessories, setFormAccessories] = useState('');
   const [formError, setFormError] = useState('');
 
-  const filtered = filterEquipment(equipment, query, category, false);
+  const filtered = filterEquipment(
+    equipment,
+    query,
+    selectedCategoryId,
+    false,
+    categories
+  );
 
   const openAddModal = () => {
     setEditingItem(null);
     setFormCode('');
     setFormName('');
-    setFormCategory(categoryNames[0] ?? EquipmentCategory.PROJECTOR);
-    setFormLocation('ห้องโสตฯ ชั้น 2 · ตู้ A');
+    setFormSerialNumber('');
+    setFormCategoryId(categories[0]?.id ?? '');
+    setFormLocation('');
     setFormStatus(EquipmentStatus.AVAILABLE);
-    setFormDesc('');
-    setFormAccessories('');
     setFormError('');
     setModalOpen(true);
   };
 
   const openEditModal = (item: EquipmentItem) => {
     setEditingItem(item);
-    setFormCode(item.code);
-    setFormName(item.name);
-    setFormCategory(item.category);
-    setFormLocation(item.location);
+    setFormCode(item.code === '-' ? '' : item.code);
+    setFormName(item.name === '-' ? '' : item.name);
+    setFormSerialNumber(item.serialNumber ?? '');
+    const matchedCat = categories.find(
+      (c) => String(c.id) === String(item.categoryId ?? '') || c.name === item.category
+    );
+    setFormCategoryId(matchedCat?.id ?? item.categoryId ?? categories[0]?.id ?? '');
+    setFormLocation(item.location === '-' ? '' : item.location);
     setFormStatus(item.status);
-    setFormDesc(item.description);
-    setFormAccessories(item.accessories);
     setFormError('');
     setModalOpen(true);
   };
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formCode.trim() || !formName.trim() || !formLocation.trim()) {
-      setFormError('กรุณากรอกรหัสครุภัณฑ์ ชื่ออุปกรณ์ และสถานที่จัดเก็บให้ครบถ้วน');
+    if (!formCode.trim() || !formName.trim() || !formLocation.trim() || !formCategoryId) {
+      setFormError('กรุณากรอกรหัสครุภัณฑ์ ชื่ออุปกรณ์ หมวดหมู่ และสถานที่จัดเก็บให้ครบถ้วน');
       return;
     }
 
-    const matchedCategory = categories.find((c) => c.name === formCategory);
+    const matchedCategory = categories.find(
+      (c) => String(c.id) === String(formCategoryId)
+    );
+    const resolvedCategoryName = matchedCategory?.name ?? editingItem?.category ?? '';
+
     if (editingItem) {
       onUpdateEquipment({
         ...editingItem,
         code: formCode.trim().toUpperCase(),
         name: formName.trim(),
-        categoryId: matchedCategory?.id ?? editingItem.categoryId,
-        category: formCategory,
+        serialNumber: formSerialNumber.trim(),
+        categoryId: formCategoryId,
+        category: resolvedCategoryName,
         location: formLocation.trim(),
         status: formStatus,
-        description: formDesc.trim() || '-',
-        accessories: formAccessories.trim() || '-',
       });
     } else {
       onAddEquipment({
         code: formCode.trim().toUpperCase(),
         name: formName.trim(),
-        categoryId: matchedCategory?.id,
-        category: formCategory,
+        serialNumber: formSerialNumber.trim(),
+        categoryId: formCategoryId,
+        category: resolvedCategoryName,
         location: formLocation.trim(),
         status: formStatus,
-        description: formDesc.trim() || 'อุปกรณ์โสตทัศนศึกษาพร้อมใช้งาน',
-        accessories: formAccessories.trim() || 'อุปกรณ์มาตรฐานครบชุด',
+        borrowCount: 0,
+        description: '',
+        accessories: '',
       });
     }
     setModalOpen(false);
@@ -138,7 +142,7 @@ export function AdminInventoryView({
             คลังอุปกรณ์โสตทัศนศึกษา
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            เพิ่ม แก้ไข ตรวจสอบสถานะ และจัดการครุภัณฑ์ทั้งหมดในระบบ
+            แสดง {filtered.length} จากทั้งหมด {equipment.length} รายการในฐานข้อมูล
           </p>
         </div>
 
@@ -165,7 +169,7 @@ export function AdminInventoryView({
             aria-label="ค้นหาอุปกรณ์ในคลัง"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ค้นหาชื่ออุปกรณ์ รหัสครุภัณฑ์ ตู้เก็บ..."
+            placeholder="ค้นหาชื่ออุปกรณ์ รหัสครุภัณฑ์ S/N สถานที่..."
             className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
           />
         </div>
@@ -198,28 +202,43 @@ export function AdminInventoryView({
         </div>
       </div>
 
-      {/* Category Filter */}
+      {/* Category Filter Tabs (100% from public.categories ordered by id) */}
       <div
         className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
         role="tablist"
         aria-label="กรองตามหมวดหมู่"
       >
-        {filterCategoryTabs.map((cat) => {
-          const active = category === cat;
+        <button
+          key="all"
+          type="button"
+          role="tab"
+          aria-selected={selectedCategoryId === 'all'}
+          onClick={() => setSelectedCategoryId('all')}
+          className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+            selectedCategoryId === 'all'
+              ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
+              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+          }`}
+        >
+          ทั้งหมด ({equipment.length})
+        </button>
+
+        {categories.map((cat) => {
+          const active = String(selectedCategoryId) === String(cat.id);
           return (
             <button
-              key={cat}
+              key={cat.id}
               type="button"
               role="tab"
               aria-selected={active}
-              onClick={() => setCategory(cat)}
+              onClick={() => setSelectedCategoryId(String(cat.id))}
               className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
                 active
                   ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
                   : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
               }`}
             >
-              {cat}
+              {cat.name}
             </button>
           );
         })}
@@ -245,7 +264,7 @@ export function AdminInventoryView({
                       <h2 className="text-sm sm:text-base font-bold text-slate-900 truncate">
                         {item.name}
                       </h2>
-                      <p className="text-xs text-slate-500 tabular-nums">
+                      <p className="text-xs text-slate-500 tabular-nums truncate">
                         รหัส {item.code} · {item.category}
                       </p>
                     </div>
@@ -253,10 +272,21 @@ export function AdminInventoryView({
                   <EquipmentStatusLabel status={item.status} />
                 </div>
 
-                <p className="text-xs text-slate-500 line-clamp-2">{item.description}</p>
-                <div className="flex items-center gap-1.5 text-xs text-slate-500">
-                  <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                  <span className="truncate">{item.location}</span>
+                <div className="text-xs text-slate-500 space-y-1">
+                  {item.serialNumber && (
+                    <div className="font-mono text-[11px] text-slate-500 truncate">
+                      S/N: {item.serialNumber}
+                    </div>
+                  )}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span className="truncate">{item.location}</span>
+                    </span>
+                    <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                      ยืมแล้ว {item.borrowCount ?? 0} ครั้ง
+                    </span>
+                  </div>
                 </div>
               </div>
 
@@ -315,10 +345,12 @@ export function AdminInventoryView({
             <table className="w-full text-left border-collapse">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                  <th className="py-3.5 px-4">รหัสครุภัณฑ์</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">รหัสครุภัณฑ์</th>
                   <th className="py-3.5 px-4">ชื่ออุปกรณ์</th>
+                  <th className="py-3.5 px-4">Serial Number</th>
                   <th className="py-3.5 px-4">หมวดหมู่</th>
                   <th className="py-3.5 px-4">สถานที่จัดเก็บ</th>
+                  <th className="py-3.5 px-4 whitespace-nowrap">จำนวนครั้งที่ยืม</th>
                   <th className="py-3.5 px-4">สถานะ</th>
                   <th className="py-3.5 px-4 text-right">จัดการ</th>
                 </tr>
@@ -329,14 +361,19 @@ export function AdminInventoryView({
                     <td className="py-3.5 px-4 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
                       {item.code}
                     </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-semibold text-slate-900">{item.name}</div>
-                      <div className="text-xs text-slate-400 truncate max-w-[260px]">
-                        {item.accessories}
-                      </div>
+                    <td className="py-3.5 px-4 font-semibold text-slate-900">
+                      {item.name}
                     </td>
-                    <td className="py-3.5 px-4 text-xs text-slate-600">{item.category}</td>
+                    <td className="py-3.5 px-4 font-mono text-xs text-slate-500 tabular-nums whitespace-nowrap">
+                      {item.serialNumber || '-'}
+                    </td>
+                    <td className="py-3.5 px-4 text-xs text-slate-600 whitespace-nowrap">
+                      {item.category}
+                    </td>
                     <td className="py-3.5 px-4 text-xs text-slate-600">{item.location}</td>
+                    <td className="py-3.5 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                      {item.borrowCount ?? 0}
+                    </td>
                     <td className="py-3.5 px-4">
                       <EquipmentStatusLabel status={item.status} />
                     </td>
@@ -401,7 +438,7 @@ export function AdminInventoryView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="eq-code" className="block text-xs font-semibold text-slate-700 mb-1">
-                    รหัสครุภัณฑ์
+                    รหัสครุภัณฑ์ (asset_code)
                   </label>
                   <input
                     id="eq-code"
@@ -409,7 +446,7 @@ export function AdminInventoryView({
                     autoComplete="off"
                     value={formCode}
                     onChange={(e) => setFormCode(e.target.value)}
-                    placeholder="เช่น P003"
+                    placeholder="เช่น AV-001"
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
                   />
                 </div>
@@ -419,15 +456,19 @@ export function AdminInventoryView({
                   </label>
                   <select
                     id="eq-cat"
-                    value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value)}
+                    value={formCategoryId}
+                    onChange={(e) => setFormCategoryId(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
                   >
-                    {categoryNames.map((c) => (
-                      <option key={c} value={c}>
-                        {c}
-                      </option>
-                    ))}
+                    {categories.length === 0 ? (
+                      <option value="">ไม่พบข้อมูลหมวดหมู่</option>
+                    ) : (
+                      categories.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               </div>
@@ -447,6 +488,21 @@ export function AdminInventoryView({
                 />
               </div>
 
+              <div>
+                <label htmlFor="eq-serial" className="block text-xs font-semibold text-slate-700 mb-1">
+                  หมายเลขเครื่อง (Serial Number)
+                </label>
+                <input
+                  id="eq-serial"
+                  type="text"
+                  autoComplete="off"
+                  value={formSerialNumber}
+                  onChange={(e) => setFormSerialNumber(e.target.value)}
+                  placeholder="เช่น SN-2026-001 (ถ้ามี)"
+                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                />
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="eq-loc" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -458,12 +514,13 @@ export function AdminInventoryView({
                     autoComplete="off"
                     value={formLocation}
                     onChange={(e) => setFormLocation(e.target.value)}
+                    placeholder="เช่น ห้องโสตฯ ตู้ A"
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
                   />
                 </div>
                 <div>
                   <label htmlFor="eq-status" className="block text-xs font-semibold text-slate-700 mb-1">
-                    สถานะเริ่มต้น
+                    สถานะ
                   </label>
                   <select
                     id="eq-status"
@@ -476,34 +533,6 @@ export function AdminInventoryView({
                     <option value={EquipmentStatus.DAMAGED}>ชำรุด</option>
                   </select>
                 </div>
-              </div>
-
-              <div>
-                <label htmlFor="eq-acc" className="block text-xs font-semibold text-slate-700 mb-1">
-                  อุปกรณ์เสริมภายในชุด
-                </label>
-                <input
-                  id="eq-acc"
-                  type="text"
-                  autoComplete="off"
-                  value={formAccessories}
-                  onChange={(e) => setFormAccessories(e.target.value)}
-                  placeholder="เช่น สาย HDMI, รีโมท, กระเป๋า"
-                  className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="eq-desc" className="block text-xs font-semibold text-slate-700 mb-1">
-                  รายละเอียดเพิ่มเติม
-                </label>
-                <textarea
-                  id="eq-desc"
-                  rows={2}
-                  value={formDesc}
-                  onChange={(e) => setFormDesc(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
-                />
               </div>
 
               <div className="flex gap-2.5 pt-2">

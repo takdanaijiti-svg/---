@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { isSupabaseConfigured, normalizeSupabaseUrl } from '../lib/supabase';
-import { UserRole } from '../types/equipment';
+import { EquipmentStatus, UserRole } from '../types/equipment';
 import {
   buildFallbackUserRowFromAuth,
   buildRegisterUserRow,
   isGoogleAuthUser,
+  mapCategoryRow,
+  mapEquipmentRow,
   mapUserRow,
+  normalizeEquipmentStatus,
   translateSupabaseError,
 } from './supabaseService';
 
@@ -148,6 +151,49 @@ test('isGoogleAuthUser detects Google OAuth provider accurately', () => {
     isGoogleAuthUser({ app_metadata: { provider: 'email' }, identities: [] }),
     false
   );
+});
+
+test('mapCategoryRow and mapEquipmentRow map real Supabase columns accurately', () => {
+  assert.deepEqual(
+    mapCategoryRow({ id: 3, category_name: 'กล้องและอุปกรณ์บันทึกภาพ' }),
+    { id: '3', name: 'กล้องและอุปกรณ์บันทึกภาพ', description: undefined }
+  );
+
+  assert.deepEqual(
+    mapEquipmentRow({
+      id: 12,
+      asset_code: 'AV-012',
+      name: 'กล้อง Sony Alpha',
+      serial_number: 'SN-889900',
+      category_id: 3,
+      storage_location: 'ห้องโสตฯ ตู้ B',
+      status: 'available',
+      borrow_count: 7,
+      categories: { id: 3, category_name: 'กล้องและอุปกรณ์บันทึกภาพ' },
+    }),
+    {
+      id: '12',
+      code: 'AV-012',
+      name: 'กล้อง Sony Alpha',
+      serialNumber: 'SN-889900',
+      categoryId: '3',
+      category: 'กล้องและอุปกรณ์บันทึกภาพ',
+      location: 'ห้องโสตฯ ตู้ B',
+      status: EquipmentStatus.AVAILABLE,
+      borrowCount: 7,
+      description: '',
+      accessories: '',
+    }
+  );
+});
+
+test('normalizeEquipmentStatus maps English and Thai status variants safely', () => {
+  assert.equal(normalizeEquipmentStatus('available'), EquipmentStatus.AVAILABLE);
+  assert.equal(normalizeEquipmentStatus('ว่าง'), EquipmentStatus.AVAILABLE);
+  assert.equal(normalizeEquipmentStatus('borrowed'), EquipmentStatus.BORROWED);
+  assert.equal(normalizeEquipmentStatus('ถูกยืม'), EquipmentStatus.BORROWED);
+  assert.equal(normalizeEquipmentStatus('maintenance'), EquipmentStatus.MAINTENANCE);
+  assert.equal(normalizeEquipmentStatus('damaged'), EquipmentStatus.DAMAGED);
 });
 
 test('translateSupabaseError translates Supabase Auth and RLS errors to Thai', () => {

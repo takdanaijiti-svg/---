@@ -18,19 +18,40 @@ export function EquipmentIcon({ category, size = 'md' }: EquipmentIconProps) {
     size === 'sm' ? 'w-5 h-5' : size === 'lg' ? 'w-7 h-7' : 'w-6 h-6';
 
   const renderIcon = () => {
-    switch (category) {
-      case EquipmentCategory.PROJECTOR:
-        return <Projector className={iconClass} strokeWidth={1.8} />;
-      case EquipmentCategory.MICROPHONE:
-        return <Mic className={iconClass} strokeWidth={1.8} />;
-      case EquipmentCategory.CAMERA:
-        return <Camera className={iconClass} strokeWidth={1.8} />;
-      case EquipmentCategory.AUDIO:
-        return <Volume2 className={iconClass} strokeWidth={1.8} />;
-      case EquipmentCategory.CONFERENCE:
-      default:
-        return <Video className={iconClass} strokeWidth={1.8} />;
+    const label = category.toLowerCase();
+    if (
+      category === EquipmentCategory.PROJECTOR ||
+      label.includes('โปรเจกเตอร์') ||
+      label.includes('projector') ||
+      label.includes('ฉาย')
+    ) {
+      return <Projector className={iconClass} strokeWidth={1.8} />;
     }
+    if (
+      category === EquipmentCategory.MICROPHONE ||
+      label.includes('ไมโครโฟน') ||
+      label.includes('ไมค์') ||
+      label.includes('mic')
+    ) {
+      return <Mic className={iconClass} strokeWidth={1.8} />;
+    }
+    if (
+      category === EquipmentCategory.CAMERA ||
+      label.includes('กล้อง') ||
+      label.includes('camera') ||
+      label.includes('ถ่ายภาพ')
+    ) {
+      return <Camera className={iconClass} strokeWidth={1.8} />;
+    }
+    if (
+      category === EquipmentCategory.AUDIO ||
+      label.includes('เสียง') ||
+      label.includes('ลำโพง') ||
+      label.includes('audio')
+    ) {
+      return <Volume2 className={iconClass} strokeWidth={1.8} />;
+    }
+    return <Video className={iconClass} strokeWidth={1.8} />;
   };
 
   return (

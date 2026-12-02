@@ -3,18 +3,17 @@ import { Calendar, Check, ChevronDown, Lock, MapPin, Search, X } from 'lucide-re
 import { HOSPITAL_LOCATIONS } from '../data/constants';
 import {
   CategoryItem,
-  EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
   UserAccount,
 } from '../types/equipment';
-import { formatThaiDate, validateBorrowForm } from '../utils/borrowLogic';
+import { filterEquipment, formatThaiDate, validateBorrowForm } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
 
 interface BorrowCatalogViewProps {
   user: UserAccount;
   equipment: EquipmentItem[];
-  categories?: CategoryItem[];
+  categories: CategoryItem[];
   defaultBorrowDate: string;
   defaultDueDate: string;
   onSubmitBorrow: (payload: {
@@ -27,14 +26,6 @@ interface BorrowCatalogViewProps {
   }) => void;
 }
 
-const DEFAULT_CATEGORIES: string[] = [
-  EquipmentCategory.PROJECTOR,
-  EquipmentCategory.MICROPHONE,
-  EquipmentCategory.CAMERA,
-  EquipmentCategory.AUDIO,
-  EquipmentCategory.CONFERENCE,
-];
-
 function formatEquipmentOption(item: EquipmentItem): string {
   return `[${item.code}] ${item.name} (${item.location})`;
 }
@@ -42,18 +33,12 @@ function formatEquipmentOption(item: EquipmentItem): string {
 export function BorrowCatalogView({
   user,
   equipment,
-  categories = [],
+  categories,
   defaultBorrowDate,
   defaultDueDate,
   onSubmitBorrow,
 }: BorrowCatalogViewProps) {
-  const categoryOptions = useMemo(() => {
-    const names =
-      categories.length > 0 ? categories.map((c) => c.name) : DEFAULT_CATEGORIES;
-    return ['ทั้งหมด', ...names];
-  }, [categories]);
-
-  const [category, setCategory] = useState<string>('ทั้งหมด');
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string>('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [equipmentQuery, setEquipmentQuery] = useState('');
@@ -93,24 +78,18 @@ export function BorrowCatalogView({
   }, [dropdownOpen]);
 
   const availableInCategory = useMemo(() => {
-    return equipment.filter(
-      (item) =>
-        item.status === EquipmentStatus.AVAILABLE &&
-        (category === 'ทั้งหมด' || item.category === category)
-    );
-  }, [equipment, category]);
+    return filterEquipment(equipment, '', selectedCategoryId, true, categories);
+  }, [equipment, selectedCategoryId, categories]);
 
   const filteredAvailable = useMemo(() => {
-    const q = equipmentQuery.trim().toLowerCase();
-    if (!q) return availableInCategory;
-    return availableInCategory.filter(
-      (item) =>
-        item.code.toLowerCase().includes(q) ||
-        item.name.toLowerCase().includes(q) ||
-        item.location.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q)
+    return filterEquipment(
+      equipment,
+      equipmentQuery,
+      selectedCategoryId,
+      true,
+      categories
     );
-  }, [availableInCategory, equipmentQuery]);
+  }, [equipment, equipmentQuery, selectedCategoryId, categories]);
 
   const selectedItem = useMemo(
     () =>
@@ -122,15 +101,20 @@ export function BorrowCatalogView({
     [equipment, selectedEquipmentId]
   );
 
-  const handleCategoryChange = (nextCategory: string) => {
-    setCategory(nextCategory);
+  const handleCategoryChange = (nextCategoryId: string) => {
+    setSelectedCategoryId(nextCategoryId);
     setEquipmentQuery('');
-    if (
-      selectedItem &&
-      nextCategory !== 'ทั้งหมด' &&
-      selectedItem.category !== nextCategory
-    ) {
-      setSelectedEquipmentId('');
+    if (selectedItem && nextCategoryId !== 'all') {
+      const matched = filterEquipment(
+        [selectedItem],
+        '',
+        nextCategoryId,
+        true,
+        categories
+      );
+      if (matched.length === 0) {
+        setSelectedEquipmentId('');
+      }
     }
   };
 
@@ -216,13 +200,14 @@ export function BorrowCatalogView({
               </label>
               <select
                 id="borrow-category"
-                value={category}
+                value={selectedCategoryId}
                 onChange={(e) => handleCategoryChange(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
               >
-                {categoryOptions.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
+                <option value="all">ทั้งหมด</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
                   </option>
                 ))}
               </select>
@@ -347,7 +332,8 @@ export function BorrowCatalogView({
                                   {formatEquipmentOption(item)}
                                 </div>
                                 <div className="text-[11px] text-slate-500 mt-0.5 truncate">
-                                  {item.category} · {item.accessories}
+                                  {item.category}
+                                  {item.serialNumber ? ` · S/N: ${item.serialNumber}` : ''}
                                 </div>
                               </div>
                               {isSelected && (
@@ -381,7 +367,10 @@ export function BorrowCatalogView({
                     {formatEquipmentOption(selectedItem)}
                   </div>
                   <div className="text-xs text-slate-600 truncate mt-0.5">
-                    หมวดหมู่: {selectedItem.category} · อุปกรณ์ในชุด: {selectedItem.accessories}
+                    หมวดหมู่: {selectedItem.category}
+                    {selectedItem.serialNumber
+                      ? ` · S/N: ${selectedItem.serialNumber}`
+                      : ''}
                   </div>
                 </div>
               </div>

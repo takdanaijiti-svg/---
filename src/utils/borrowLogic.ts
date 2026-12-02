@@ -2,6 +2,7 @@ import {
   AppState,
   BorrowRecord,
   BorrowStatus,
+  CategoryItem,
   EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
@@ -129,17 +130,36 @@ export function validateBorrowForm(input: {
 export function filterEquipment(
   items: EquipmentItem[],
   query: string,
-  category: EquipmentCategory | string | 'ทั้งหมด',
-  onlyAvailable = false
+  categoryFilter: EquipmentCategory | string | 'ทั้งหมด' | 'all',
+  onlyAvailable = false,
+  categories: CategoryItem[] = []
 ): EquipmentItem[] {
   const q = query.trim().toLowerCase();
+  const isAll = !categoryFilter || categoryFilter === 'ทั้งหมด' || categoryFilter === 'all';
+  const matchedCat = isAll
+    ? undefined
+    : categories.find(
+        (c) => String(c.id) === String(categoryFilter) || c.name === categoryFilter
+      );
+
   return items.filter((item) => {
-    if (category !== 'ทั้งหมด' && item.category !== category) return false;
+    if (!isAll) {
+      const matchesId =
+        item.categoryId !== undefined &&
+        item.categoryId !== null &&
+        (String(item.categoryId) === String(categoryFilter) ||
+          (matchedCat ? String(item.categoryId) === String(matchedCat.id) : false));
+      const matchesName =
+        item.category === categoryFilter ||
+        (matchedCat ? item.category === matchedCat.name : false);
+      if (!matchesId && !matchesName) return false;
+    }
     if (onlyAvailable && item.status !== EquipmentStatus.AVAILABLE) return false;
     if (!q) return true;
     return (
       item.name.toLowerCase().includes(q) ||
       item.code.toLowerCase().includes(q) ||
+      (item.serialNumber ?? '').toLowerCase().includes(q) ||
       item.location.toLowerCase().includes(q) ||
       item.category.toLowerCase().includes(q)
     );

@@ -96,7 +96,7 @@ test('validateBorrowForm rejects invalid date range and missing purpose', () => 
   assert.equal(ok.valid, true);
 });
 
-test('filterEquipment filters by query, category, and availability', () => {
+test('filterEquipment filters by query, category, categoryId, and availability', () => {
   const onlyProj = filterEquipment(
     INITIAL_STATE.equipment,
     '',
@@ -111,6 +111,28 @@ test('filterEquipment filters by query, category, and availability', () => {
 
   const onlyAvail = filterEquipment(INITIAL_STATE.equipment, '', 'ทั้งหมด', true);
   assert.ok(onlyAvail.every((e) => e.status === EquipmentStatus.AVAILABLE));
+
+  const dynamicCategories = [
+    { id: '1', name: 'กล้องถ่ายภาพ' },
+    { id: '2', name: 'อุปกรณ์เสียง' },
+  ];
+  const fortyItems = Array.from({ length: 40 }, (_, i) => ({
+    id: String(i + 1),
+    code: `AV-${String(i + 1).padStart(3, '0')}`,
+    name: `อุปกรณ์ที่ ${i + 1}`,
+    serialNumber: `SN-${1000 + i}`,
+    categoryId: i < 20 ? '1' : '2',
+    category: i < 20 ? 'กล้องถ่ายภาพ' : 'อุปกรณ์เสียง',
+    location: 'ห้องโสตฯ',
+    status: EquipmentStatus.AVAILABLE,
+    borrowCount: i,
+    description: '',
+    accessories: '',
+  }));
+
+  assert.equal(filterEquipment(fortyItems, '', 'all', false, dynamicCategories).length, 40);
+  assert.equal(filterEquipment(fortyItems, '', '1', false, dynamicCategories).length, 20);
+  assert.equal(filterEquipment(fortyItems, 'SN-1025', 'all', false, dynamicCategories).length, 1);
 });
 
 test('computeUserStats and computeAdminStats match seed data counts', () => {
