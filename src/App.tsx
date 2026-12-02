@@ -1,5 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
+import { CheckCircle2, Loader2, X } from 'lucide-react';
 import { AdminDashboardView } from './components/AdminDashboardView';
 import { AdminHistoryView } from './components/AdminHistoryView';
 import { AdminInventoryView } from './components/AdminInventoryView';
@@ -12,122 +13,64 @@ import { ReturnModal } from './components/ReturnModal';
 import { UserHistoryView } from './components/UserHistoryView';
 import { UserHomeView } from './components/UserHomeView';
 import { UserNavbar } from './components/UserNavbar';
-import { INITIAL_STATE } from './data/seedData';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  approveBorrowRecordInDb,
+  cancelBorrowRecordInDb,
+  confirmReturnRecordInDb,
+  createBorrowRecordsInDb,
+  createEquipmentInDb,
+  deleteEquipmentInDb,
+  ensureUserProfileFromAuth,
+  fetchAllUsers,
+  fetchBorrowRecords,
+  fetchCategories,
+  fetchEquipment,
+  rejectBorrowRecordInDb,
+  requestReturnRecordInDb,
+  signOutSupabase,
+  translateSupabaseError,
+  updateEquipmentInDb,
+  updateUserRoleInDb,
+  upsertOwnUserProfile,
+} from './services/supabaseService';
 import {
   AdminTab,
-  AppState,
   BorrowRecord,
   BorrowStatus,
-  EquipmentCategory,
+  CategoryItem,
   EquipmentItem,
   ReturnCondition,
   UserAccount,
   UserRole,
   UserTab,
 } from './types/equipment';
-import {
-  approveBorrowRecord,
-  cancelBorrowRecord,
-  createBorrowSubmission,
-  rejectBorrowRecord,
-  requestReturnRecord,
-  returnEquipmentRecord,
-  updateUserRole,
-} from './utils/borrowLogic';
+import { updateUserRole } from './utils/borrowLogic';
 
-const STORAGE_STATE_KEY = 'av_hospital_state_v2';
-const STORAGE_SESSION_KEY = 'av_hospital_session_v1';
-const TODAY_ISO = '2026-12-02';
-const DEFAULT_BORROW_DATE = '2026-12-03';
-const DEFAULT_DUE_DATE = '2026-12-04';
-
-function normalizeCategory(raw: string): EquipmentCategory {
-  switch (raw) {
-    case 'กล้อง':
-      return EquipmentCategory.CAMERA;
-    case 'ลำโพงและเสียง':
-      return EquipmentCategory.AUDIO;
-    case 'อุปกรณ์เสริม':
-      return EquipmentCategory.CONFERENCE;
-    default:
-      return Object.values(EquipmentCategory).includes(raw as EquipmentCategory)
-        ? (raw as EquipmentCategory)
-        : EquipmentCategory.CONFERENCE;
-  }
-}
-
-function loadInitialState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_STATE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as AppState;
-      if (parsed?.users?.length && parsed?.equipment?.length && Array.isArray(parsed?.records)) {
-        return {
-          ...parsed,
-          equipment: parsed.equipment.map((eq) => ({
-            ...eq,
-            category: normalizeCategory(eq.category),
-          })),
-          records: parsed.records.map((rec) => ({
-            ...rec,
-            equipmentCategory: normalizeCategory(rec.equipmentCategory),
-          })),
-        };
-      }
-    }
-  } catch {
-    // Fallback to seed data
-  }
-  return INITIAL_STATE;
-}
-
-interface SessionInfo {
-  userId: string;
-  viewRole: UserRole;
-}
-
-function loadInitialSession(users: UserAccount[]): SessionInfo | null {
-  try {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      const roleParam = params.get('role');
-      const targetUser =
-        roleParam === 'admin'
-          ? users.find((u) => u.role === UserRole.ADMIN) ?? users[1]
-          : users.find((u) => u.role === UserRole.USER) ?? users[0];
-      return {
-        userId: targetUser.id,
-        viewRole: targetUser.role,
-      };
-    }
-
-    const raw = localStorage.getItem(STORAGE_SESSION_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as SessionInfo;
-      if (parsed?.userId) {
-        const matched = users.find((u) => u.id === parsed.userId);
-        if (matched) {
-          return {
-            userId: matched.id,
-            viewRole:
-              matched.role === UserRole.ADMIN && parsed.viewRole === UserRole.ADMIN
-                ? UserRole.ADMIN
-                : UserRole.USER,
-          };
-        }
-      }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  return null;
+function formatIsoOffsetDays(daysOffset: number): string {
+  const dt = new Date(Date.now() + daysOffset * 86400000);
+  const year = dt.getFullYear();
+  const month = String(dt.getMonth() + 1).padStart(2, '0');
+  const day = String(dt.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
 }
 
 export default function App() {
-  const [appState, setAppState] = useState<AppState>(() => loadInitialState());
-  const [session, setSession] = useState<SessionInfo | null>(() =>
-    loadInitialSession(loadInitialState().users)
-  );
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
+  const [dataLoading, setDataLoading] = useState<boolean>(false);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(null);
+  const [pendingGoogleAuth, setPendingGoogleAuth] = useState<{
+    id: string;
+    email: string;
+    defaultName: string;
+  } | null>(null);
+  const [viewRole, setViewRole] = useState<UserRole>(UserRole.USER);
+
+  const [users, setUsers] = useState<UserAccount[]>([]);
+  const [categories, setCategories] = useState<CategoryItem[]>([]);
+  const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
+  const [records, setRecords] = useState<BorrowRecord[]>([]);
+
   const [userTab, setUserTab] = useState<UserTab>('home');
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
   const [returnModalState, setReturnModalState] = useState<{
@@ -136,98 +79,206 @@ export default function App() {
   } | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(appState));
-    } catch {
-      // Ignore quota errors
-    }
-  }, [appState]);
-
-  useEffect(() => {
-    try {
-      if (session) {
-        localStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify(session));
-      } else {
-        localStorage.removeItem(STORAGE_SESSION_KEY);
-      }
-    } catch {
-      // Ignore storage errors
-    }
-  }, [session]);
+  const todayIso = formatIsoOffsetDays(0);
+  const defaultBorrowDate = formatIsoOffsetDays(1);
+  const defaultDueDate = formatIsoOffsetDays(2);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 2500);
+    const timer = window.setTimeout(() => setToastMessage(null), 3200);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
-  const currentUser = useMemo(() => {
-    if (!session) return null;
-    return appState.users.find((u) => u.id === session.userId) ?? null;
-  }, [appState.users, session]);
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+  }, []);
 
-  const showToast = (msg: string) => setToastMessage(msg);
+  const loadAppData = useCallback(
+    async (profile: UserAccount) => {
+      setDataLoading(true);
+      try {
+        const [loadedCategories, loadedEquipment, loadedRecords, loadedUsers] =
+          await Promise.all([
+            fetchCategories(),
+            fetchEquipment(),
+            fetchBorrowRecords(profile),
+            profile.role === UserRole.ADMIN ? fetchAllUsers() : Promise.resolve([]),
+          ]);
+        setCategories(loadedCategories);
+        setEquipment(loadedEquipment);
+        setRecords(loadedRecords);
+        setUsers(loadedUsers);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถโหลดข้อมูลจากฐานข้อมูลได้'));
+      } finally {
+        setDataLoading(false);
+      }
+    },
+    [showToast]
+  );
 
-  const handleLoginSuccess = (user: UserAccount) => {
-    setSession({ userId: user.id, viewRole: user.role });
-    setUserTab('home');
-    setAdminTab('overview');
-    showToast(`ยินดีต้อนรับ, คุณ${user.name}`);
+  const syncAuthUser = useCallback(
+    async (authUser: User | null) => {
+      if (!authUser) {
+        setCurrentUser(null);
+        setPendingGoogleAuth(null);
+        setUsers([]);
+        setCategories([]);
+        setEquipment([]);
+        setRecords([]);
+        setViewRole(UserRole.USER);
+        setAuthLoading(false);
+        return;
+      }
+
+      try {
+        const profile = await ensureUserProfileFromAuth(authUser);
+        if (!profile) {
+          const meta = (authUser.user_metadata ?? {}) as Record<string, unknown>;
+          const defaultName =
+            typeof meta.full_name === 'string' && meta.full_name.trim()
+              ? meta.full_name.trim()
+              : typeof meta.name === 'string' && meta.name.trim()
+                ? meta.name.trim()
+                : '';
+          setPendingGoogleAuth({
+            id: authUser.id,
+            email: authUser.email ?? '',
+            defaultName,
+          });
+          setCurrentUser(null);
+        } else {
+          setPendingGoogleAuth(null);
+          setCurrentUser(profile);
+          setViewRole((prev) =>
+            profile.role === UserRole.ADMIN
+              ? prev === UserRole.ADMIN
+                ? UserRole.ADMIN
+                : profile.role
+              : UserRole.USER
+          );
+          await loadAppData(profile);
+        }
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'เกิดข้อผิดพลาดในการตรวจสอบสิทธิ์ผู้ใช้'));
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [loadAppData, showToast]
+  );
+
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let active = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      void syncAuthUser(data.session?.user ?? null);
+    });
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!active) return;
+      void syncAuthUser(session?.user ?? null);
+    });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, [syncAuthUser]);
+
+  const handleAuthSuccess = async (profileFromSignUp?: UserAccount | null) => {
+    if (profileFromSignUp) {
+      setPendingGoogleAuth(null);
+      setCurrentUser(profileFromSignUp);
+      setViewRole(profileFromSignUp.role);
+      setUserTab('home');
+      setAdminTab('overview');
+      await loadAppData(profileFromSignUp);
+      showToast(`ยินดีต้อนรับ, คุณ${profileFromSignUp.name}`);
+      return;
+    }
+    if (!supabase) return;
+    const { data } = await supabase.auth.getUser();
+    if (data.user) {
+      await syncAuthUser(data.user);
+    }
   };
 
-  const handleRegisterSuccess = (newUser: UserAccount) => {
-    setAppState((prev) => ({
-      ...prev,
-      users: [...prev.users, newUser],
-    }));
-    setSession({ userId: newUser.id, viewRole: UserRole.USER });
+  const handleCompleteGoogleProfile = async (payload: {
+    id: string;
+    email: string;
+    name: string;
+    department: string;
+    phone: string;
+  }) => {
+    const profile = await upsertOwnUserProfile(payload);
+    setPendingGoogleAuth(null);
+    setCurrentUser(profile);
+    setViewRole(profile.role);
     setUserTab('home');
-    showToast(`สมัครสมาชิกและเข้าสู่ระบบสำเร็จ`);
+    await loadAppData(profile);
+    showToast(`บันทึกข้อมูลเรียบร้อย ยินดีต้อนรับ, คุณ${profile.name}`);
   };
 
-  const handleLogout = () => {
-    setSession(null);
-    setUserTab('home');
-    setAdminTab('overview');
+  const handleLogout = async () => {
+    try {
+      await signOutSupabase();
+      setCurrentUser(null);
+      setPendingGoogleAuth(null);
+      setViewRole(UserRole.USER);
+      setUserTab('home');
+      setAdminTab('overview');
+      setUsers([]);
+      setCategories([]);
+      setEquipment([]);
+      setRecords([]);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถออกจากระบบได้'));
+    }
   };
 
   const handleSwitchToAdmin = () => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    setSession({ userId: currentUser.id, viewRole: UserRole.ADMIN });
+    setViewRole(UserRole.ADMIN);
     setAdminTab('overview');
     showToast('สลับเป็นมุมมองผู้ดูแลระบบ (Admin)');
   };
 
   const handleSwitchToUser = () => {
     if (!currentUser) return;
-    setSession({ userId: currentUser.id, viewRole: UserRole.USER });
+    setViewRole(UserRole.USER);
     setUserTab('home');
     showToast('สลับเป็นมุมมองผู้ใช้งาน (User)');
   };
 
-  const handleChangeUserRole = (targetUserId: string, nextRole: UserRole) => {
+  const handleChangeUserRole = async (targetUserId: string, nextRole: UserRole) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    const result = updateUserRole(appState.users, targetUserId, nextRole, currentUser.id);
-    if (!result.updated) {
-      if (result.error) {
-        showToast(result.error);
-      }
+    const validation = updateUserRole(users, targetUserId, nextRole, currentUser.id);
+    if (!validation.updated) {
+      if (validation.error) showToast(validation.error);
       return;
     }
-    const target = result.users.find((u) => u.id === targetUserId);
-    setAppState((prev) => ({
-      ...prev,
-      users: result.users,
-    }));
-    if (target) {
+
+    try {
+      const updatedUser = await updateUserRoleInDb(targetUserId, nextRole);
+      setUsers((prev) => prev.map((u) => (u.id === updatedUser.id ? updatedUser : u)));
       const roleLabel =
         nextRole === UserRole.ADMIN ? 'ผู้ดูแลระบบ (Admin)' : 'ผู้ใช้งานทั่วไป (User)';
-      showToast(`เปลี่ยนสิทธิ์ของ ${target.name} เป็น ${roleLabel} แล้ว`);
+      showToast(`เปลี่ยนสิทธิ์ของ ${updatedUser.name} เป็น ${roleLabel} แล้ว`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถเปลี่ยนสิทธิ์ผู้ใช้งานได้'));
     }
   };
 
-  const handleSubmitBorrow = (payload: {
+  const handleSubmitBorrow = async (payload: {
     equipmentIds: string[];
     usageLocation: string;
     borrowDate: string;
@@ -236,153 +287,222 @@ export default function App() {
     phone: string;
   }) => {
     if (!currentUser) return;
-    setAppState((prev) =>
-      createBorrowSubmission(prev, {
+    try {
+      await createBorrowRecordsInDb({
         user: currentUser,
-        ...payload,
-        initialStatus: BorrowStatus.PENDING,
-      })
-    );
-    setUserTab('home');
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-    showToast('ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)');
+        equipmentIds: payload.equipmentIds,
+        usageLocation: payload.usageLocation,
+        borrowDate: payload.borrowDate,
+        dueDate: payload.dueDate,
+        purpose: payload.purpose,
+      });
+      const updatedRecords = await fetchBorrowRecords(currentUser);
+      setRecords(updatedRecords);
+      setUserTab('home');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      showToast('ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถส่งคำขอยืมได้'));
+    }
   };
 
-  const handleCancelRequest = (recordId: string) => {
+  const handleCancelRequest = async (recordId: string) => {
     if (!currentUser) return;
-    setAppState((prev) => cancelBorrowRecord(prev, recordId, currentUser.id));
-    showToast('ยกเลิกคำขอยืมเรียบร้อยแล้ว');
+    try {
+      await cancelBorrowRecordInDb(recordId, currentUser.id);
+      setRecords((prev) => prev.filter((r) => r.id !== recordId));
+      showToast('ยกเลิกคำขอยืมเรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถยกเลิกคำขอยืมได้'));
+    }
   };
 
-  const handleUserRequestReturn = (recordId: string, note: string) => {
-    setAppState((prev) => requestReturnRecord(prev, recordId, note));
-    setReturnModalState(null);
-    showToast(
-      'แจ้งคืนแล้ว กรุณานำอุปกรณ์มาส่งคืนที่ห้องงานเวชนิทัศน์และโสตทัศนศึกษา'
-    );
+  const handleUserRequestReturn = async (recordId: string, note: string) => {
+    if (!currentUser) return;
+    try {
+      await requestReturnRecordInDb(recordId, currentUser.id, note);
+      const updatedRecords = await fetchBorrowRecords(currentUser);
+      setRecords(updatedRecords);
+      setReturnModalState(null);
+      showToast(
+        'แจ้งคืนแล้ว กรุณานำอุปกรณ์มาส่งคืนที่ห้องงานเวชนิทัศน์และโสตทัศนศึกษา'
+      );
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถแจ้งคืนอุปกรณ์ได้'));
+    }
   };
 
-  const handleAdminConfirmReturn = (
+  const handleAdminConfirmReturn = async (
     recordId: string,
     condition: ReturnCondition,
     note: string
   ) => {
-    setAppState((prev) =>
-      returnEquipmentRecord(prev, recordId, TODAY_ISO, condition, note)
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    const target = records.find((r) => r.id === recordId);
+    if (!target) return;
+
+    try {
+      await confirmReturnRecordInDb(target, todayIso, condition, note);
+      await loadAppData(currentUser);
+      setReturnModalState(null);
+      showToast('ยืนยันรับคืนอุปกรณ์เรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถยืนยันรับคืนอุปกรณ์ได้'));
+    }
+  };
+
+  const handleApproveRequest = async (recordId: string) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    const target = records.find((r) => r.id === recordId);
+    if (!target) return;
+
+    try {
+      await approveBorrowRecordInDb(target, currentUser.name);
+      await loadAppData(currentUser);
+      showToast('อนุมัติคำขอยืมอุปกรณ์เรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติคำขอยืมได้'));
+    }
+  };
+
+  const handleRejectRequest = async (recordId: string) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      await rejectBorrowRecordInDb(
+        recordId,
+        currentUser.name,
+        'ไม่อนุมัติคำขอโดยเจ้าหน้าที่'
+      );
+      await loadAppData(currentUser);
+      showToast('ปฏิเสธคำขอยืมเรียบร้อยแล้ว');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถปฏิเสธคำขอยืมได้'));
+    }
+  };
+
+  const handleAddEquipment = async (item: Omit<EquipmentItem, 'id'>) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      const created = await createEquipmentInDb(item, categories);
+      const refreshedCats = await fetchCategories();
+      setCategories(refreshedCats);
+      setEquipment((prev) => [created, ...prev]);
+      showToast(`เพิ่มอุปกรณ์ ${created.name} (${created.code}) แล้ว`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถเพิ่มอุปกรณ์ได้'));
+    }
+  };
+
+  const handleUpdateEquipment = async (updated: EquipmentItem) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      const saved = await updateEquipmentInDb(updated, categories);
+      setEquipment((prev) => prev.map((eq) => (eq.id === saved.id ? saved : eq)));
+      showToast(`อัปเดตข้อมูล ${saved.name} แล้ว`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้'));
+    }
+  };
+
+  const handleDeleteEquipment = async (id: string) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      await deleteEquipmentInDb(id);
+      setEquipment((prev) => prev.filter((eq) => eq.id !== id));
+      showToast('ลบรายการอุปกรณ์ออกจากคลังแล้ว');
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถลบอุปกรณ์ได้'));
+    }
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-3 text-slate-600">
+        <Loader2 className="w-7 h-7 animate-spin text-[#0D7A6E]" aria-hidden="true" />
+        <p className="text-sm font-medium">กำลังตรวจสอบข้อมูลการเข้าสู่ระบบ...</p>
+      </div>
     );
-    setReturnModalState(null);
-    showToast('ยืนยันรับคืนอุปกรณ์เรียบร้อยแล้ว');
-  };
+  }
 
-  const handleApproveRequest = (recordId: string) => {
-    if (!currentUser) return;
-    setAppState((prev) => approveBorrowRecord(prev, recordId, currentUser.name));
-    showToast('อนุมัติคำขอยืมอุปกรณ์เรียบร้อยแล้ว');
-  };
-
-  const handleRejectRequest = (recordId: string) => {
-    if (!currentUser) return;
-    setAppState((prev) =>
-      rejectBorrowRecord(prev, recordId, currentUser.name, 'ไม่อนุมัติคำขอโดยเจ้าหน้าที่')
-    );
-    showToast('ปฏิเสธคำขอยืมเรียบร้อยแล้ว');
-  };
-
-  const handleAddEquipment = (item: Omit<EquipmentItem, 'id'>) => {
-    const newItem: EquipmentItem = {
-      ...item,
-      id: `eq-${Date.now()}`,
-    };
-    setAppState((prev) => ({
-      ...prev,
-      equipment: [newItem, ...prev.equipment],
-    }));
-    showToast(`เพิ่มอุปกรณ์ ${newItem.name} (${newItem.code}) แล้ว`);
-  };
-
-  const handleUpdateEquipment = (updated: EquipmentItem) => {
-    setAppState((prev) => ({
-      ...prev,
-      equipment: prev.equipment.map((eq) => (eq.id === updated.id ? updated : eq)),
-    }));
-    showToast(`อัปเดตข้อมูล ${updated.name} แล้ว`);
-  };
-
-  const handleDeleteEquipment = (id: string) => {
-    setAppState((prev) => ({
-      ...prev,
-      equipment: prev.equipment.filter((eq) => eq.id !== id),
-    }));
-    showToast('ลบรายการอุปกรณ์ออกจากคลังแล้ว');
-  };
-
-  if (!currentUser || !session) {
+  if (!currentUser) {
     return (
       <AuthView
-        users={appState.users}
-        onLoginSuccess={handleLoginSuccess}
-        onRegisterSuccess={handleRegisterSuccess}
+        isSupabaseConfigured={isSupabaseConfigured}
+        pendingGoogleAuth={pendingGoogleAuth}
+        onCompleteGoogleProfile={handleCompleteGoogleProfile}
+        onCancelGoogleProfile={handleLogout}
+        onAuthSuccess={handleAuthSuccess}
       />
     );
   }
 
-  const pendingCount = appState.records.filter(
+  const pendingCount = records.filter(
     (r) => r.status === BorrowStatus.PENDING || r.status === BorrowStatus.RETURN_PENDING
   ).length;
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-[#0F172A]">
-      {session.viewRole === UserRole.ADMIN && currentUser.role === UserRole.ADMIN ? (
+      {viewRole === UserRole.ADMIN && currentUser.role === UserRole.ADMIN ? (
         <AdminLayout
           activeTab={adminTab}
           onSelectTab={setAdminTab}
           user={currentUser}
           pendingCount={pendingCount}
           onSwitchToUser={handleSwitchToUser}
-          onLogout={handleLogout}
+          onLogout={() => void handleLogout()}
         >
-          {adminTab === 'overview' && (
-            <AdminDashboardView
-              equipment={appState.equipment}
-              records={appState.records}
-              todayIso={TODAY_ISO}
-              onApprove={handleApproveRequest}
-              onReject={handleRejectRequest}
-              onRequestReturn={(rec) =>
-                setReturnModalState({ record: rec, mode: 'admin-confirm' })
-              }
-              onGoRequests={() => setAdminTab('requests')}
-              onGoInventory={() => setAdminTab('inventory')}
-            />
-          )}
-          {adminTab === 'requests' && (
-            <AdminRequestsView
-              records={appState.records}
-              todayIso={TODAY_ISO}
-              onApprove={handleApproveRequest}
-              onReject={handleRejectRequest}
-              onRequestReturn={(rec) =>
-                setReturnModalState({ record: rec, mode: 'admin-confirm' })
-              }
-            />
-          )}
-          {adminTab === 'inventory' && (
-            <AdminInventoryView
-              equipment={appState.equipment}
-              onAddEquipment={handleAddEquipment}
-              onUpdateEquipment={handleUpdateEquipment}
-              onDeleteEquipment={handleDeleteEquipment}
-            />
-          )}
-          {adminTab === 'history' && (
-            <AdminHistoryView records={appState.records} todayIso={TODAY_ISO} />
-          )}
-          {adminTab === 'users' && (
-            <AdminUsersView
-              users={appState.users}
-              currentUser={currentUser}
-              onChangeUserRole={handleChangeUserRole}
-            />
+          {dataLoading && equipment.length === 0 ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin text-[#0D7A6E]" aria-hidden="true" />
+              <span className="text-sm">กำลังโหลดข้อมูลจากฐานข้อมูล...</span>
+            </div>
+          ) : (
+            <>
+              {adminTab === 'overview' && (
+                <AdminDashboardView
+                  equipment={equipment}
+                  records={records}
+                  todayIso={todayIso}
+                  onApprove={(id) => void handleApproveRequest(id)}
+                  onReject={(id) => void handleRejectRequest(id)}
+                  onRequestReturn={(rec) =>
+                    setReturnModalState({ record: rec, mode: 'admin-confirm' })
+                  }
+                  onGoRequests={() => setAdminTab('requests')}
+                  onGoInventory={() => setAdminTab('inventory')}
+                />
+              )}
+              {adminTab === 'requests' && (
+                <AdminRequestsView
+                  records={records}
+                  todayIso={todayIso}
+                  onApprove={(id) => void handleApproveRequest(id)}
+                  onReject={(id) => void handleRejectRequest(id)}
+                  onRequestReturn={(rec) =>
+                    setReturnModalState({ record: rec, mode: 'admin-confirm' })
+                  }
+                />
+              )}
+              {adminTab === 'inventory' && (
+                <AdminInventoryView
+                  equipment={equipment}
+                  categories={categories}
+                  onAddEquipment={(item) => void handleAddEquipment(item)}
+                  onUpdateEquipment={(item) => void handleUpdateEquipment(item)}
+                  onDeleteEquipment={(id) => void handleDeleteEquipment(id)}
+                />
+              )}
+              {adminTab === 'history' && (
+                <AdminHistoryView records={records} todayIso={todayIso} />
+              )}
+              {adminTab === 'users' && (
+                <AdminUsersView
+                  users={users}
+                  currentUser={currentUser}
+                  onChangeUserRole={(id, nextRole) => void handleChangeUserRole(id, nextRole)}
+                />
+              )}
+            </>
           )}
         </AdminLayout>
       ) : (
@@ -395,41 +515,48 @@ export default function App() {
             }}
             user={currentUser}
             onSwitchToAdmin={handleSwitchToAdmin}
-            onLogout={handleLogout}
+            onLogout={() => void handleLogout()}
           />
 
           <main>
-            {userTab === 'home' && (
-              <UserHomeView
-                user={currentUser}
-                records={appState.records}
-                todayIso={TODAY_ISO}
-                onGoBorrow={() => setUserTab('borrow')}
-                onGoHistory={() => setUserTab('history')}
-                onRequestReturn={(rec) =>
-                  setReturnModalState({ record: rec, mode: 'user-request' })
-                }
-                onCancelRequest={handleCancelRequest}
-                onSwitchToAdmin={handleSwitchToAdmin}
-                onLogout={handleLogout}
-              />
-            )}
+            {dataLoading && equipment.length === 0 && records.length === 0 ? (
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+                <Loader2 className="w-6 h-6 animate-spin text-[#0D7A6E]" aria-hidden="true" />
+                <span className="text-sm">กำลังโหลดข้อมูลจากฐานข้อมูล...</span>
+              </div>
+            ) : (
+              <>
+                {userTab === 'home' && (
+                  <UserHomeView
+                    user={currentUser}
+                    records={records}
+                    todayIso={todayIso}
+                    onGoBorrow={() => setUserTab('borrow')}
+                    onGoHistory={() => setUserTab('history')}
+                    onRequestReturn={(rec) =>
+                      setReturnModalState({ record: rec, mode: 'user-request' })
+                    }
+                    onCancelRequest={(id) => void handleCancelRequest(id)}
+                    onSwitchToAdmin={handleSwitchToAdmin}
+                    onLogout={() => void handleLogout()}
+                  />
+                )}
 
-            {userTab === 'borrow' && (
-              <BorrowCatalogView
-                user={currentUser}
-                equipment={appState.equipment}
-                defaultBorrowDate={DEFAULT_BORROW_DATE}
-                defaultDueDate={DEFAULT_DUE_DATE}
-                onSubmitBorrow={handleSubmitBorrow}
-              />
-            )}
+                {userTab === 'borrow' && (
+                  <BorrowCatalogView
+                    user={currentUser}
+                    equipment={equipment}
+                    categories={categories}
+                    defaultBorrowDate={defaultBorrowDate}
+                    defaultDueDate={defaultDueDate}
+                    onSubmitBorrow={(payload) => void handleSubmitBorrow(payload)}
+                  />
+                )}
 
-            {userTab === 'history' && (
-              <UserHistoryView
-                user={currentUser}
-                records={appState.records}
-              />
+                {userTab === 'history' && (
+                  <UserHistoryView user={currentUser} records={records} />
+                )}
+              </>
             )}
           </main>
         </>
@@ -440,8 +567,10 @@ export default function App() {
         record={returnModalState?.record ?? null}
         mode={returnModalState?.mode ?? 'user-request'}
         onClose={() => setReturnModalState(null)}
-        onUserRequestReturn={handleUserRequestReturn}
-        onAdminConfirmReturn={handleAdminConfirmReturn}
+        onUserRequestReturn={(id, note) => void handleUserRequestReturn(id, note)}
+        onAdminConfirmReturn={(id, cond, note) =>
+          void handleAdminConfirmReturn(id, cond, note)
+        }
       />
 
       {/* Toast Notification */}

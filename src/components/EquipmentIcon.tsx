@@ -2,7 +2,7 @@ import { Camera, Mic, Projector, Video, Volume2 } from 'lucide-react';
 import { EquipmentCategory } from '../types/equipment';
 
 interface EquipmentIconProps {
-  category: EquipmentCategory;
+  category: EquipmentCategory | string;
   size?: 'sm' | 'md' | 'lg';
 }
 

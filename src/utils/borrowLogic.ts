@@ -129,7 +129,7 @@ export function validateBorrowForm(input: {
 export function filterEquipment(
   items: EquipmentItem[],
   query: string,
-  category: EquipmentCategory | 'ทั้งหมด',
+  category: EquipmentCategory | string | 'ทั้งหมด',
   onlyAvailable = false
 ): EquipmentItem[] {
   const q = query.trim().toLowerCase();

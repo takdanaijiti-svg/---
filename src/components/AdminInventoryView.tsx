@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  CategoryItem,
   EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
@@ -21,37 +22,34 @@ import { EquipmentStatusLabel } from './StatusBadge';
 
 interface AdminInventoryViewProps {
   equipment: EquipmentItem[];
+  categories?: CategoryItem[];
   onAddEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
   onUpdateEquipment: (item: EquipmentItem) => void;
   onDeleteEquipment: (id: string) => void;
 }
 
-const CATEGORIES: (EquipmentCategory | 'ทั้งหมด')[] = [
-  'ทั้งหมด',
-  EquipmentCategory.PROJECTOR,
-  EquipmentCategory.MICROPHONE,
-  EquipmentCategory.CAMERA,
-  EquipmentCategory.AUDIO,
-  EquipmentCategory.CONFERENCE,
-];
+const DEFAULT_CATEGORY_NAMES: string[] = Object.values(EquipmentCategory);
 
 export function AdminInventoryView({
   equipment,
+  categories = [],
   onAddEquipment,
   onUpdateEquipment,
   onDeleteEquipment,
 }: AdminInventoryViewProps) {
+  const categoryNames =
+    categories.length > 0 ? categories.map((c) => c.name) : DEFAULT_CATEGORY_NAMES;
+  const filterCategoryTabs = ['ทั้งหมด', ...categoryNames];
+
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<EquipmentCategory | 'ทั้งหมด'>('ทั้งหมด');
+  const [category, setCategory] = useState<string>('ทั้งหมด');
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<EquipmentItem | null>(null);
   const [formCode, setFormCode] = useState('');
   const [formName, setFormName] = useState('');
-  const [formCategory, setFormCategory] = useState<EquipmentCategory>(
-    EquipmentCategory.PROJECTOR
-  );
+  const [formCategory, setFormCategory] = useState<string>(categoryNames[0] ?? EquipmentCategory.PROJECTOR);
   const [formLocation, setFormLocation] = useState('ห้องโสตฯ ชั้น 2 · ตู้ A');
   const [formStatus, setFormStatus] = useState<EquipmentStatus>(EquipmentStatus.AVAILABLE);
   const [formDesc, setFormDesc] = useState('');
@@ -64,7 +62,7 @@ export function AdminInventoryView({
     setEditingItem(null);
     setFormCode('');
     setFormName('');
-    setFormCategory(EquipmentCategory.PROJECTOR);
+    setFormCategory(categoryNames[0] ?? EquipmentCategory.PROJECTOR);
     setFormLocation('ห้องโสตฯ ชั้น 2 · ตู้ A');
     setFormStatus(EquipmentStatus.AVAILABLE);
     setFormDesc('');
@@ -93,11 +91,13 @@ export function AdminInventoryView({
       return;
     }
 
+    const matchedCategory = categories.find((c) => c.name === formCategory);
     if (editingItem) {
       onUpdateEquipment({
         ...editingItem,
         code: formCode.trim().toUpperCase(),
         name: formName.trim(),
+        categoryId: matchedCategory?.id ?? editingItem.categoryId,
         category: formCategory,
         location: formLocation.trim(),
         status: formStatus,
@@ -108,6 +108,7 @@ export function AdminInventoryView({
       onAddEquipment({
         code: formCode.trim().toUpperCase(),
         name: formName.trim(),
+        categoryId: matchedCategory?.id,
         category: formCategory,
         location: formLocation.trim(),
         status: formStatus,
@@ -202,7 +203,7 @@ export function AdminInventoryView({
         role="tablist"
         aria-label="กรองตามหมวดหมู่"
       >
-        {CATEGORIES.map((cat) => {
+        {filterCategoryTabs.map((cat) => {
           const active = category === cat;
           return (
             <button
@@ -417,10 +418,10 @@ export function AdminInventoryView({
                   <select
                     id="eq-cat"
                     value={formCategory}
-                    onChange={(e) => setFormCategory(e.target.value as EquipmentCategory)}
+                    onChange={(e) => setFormCategory(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
                   >
-                    {Object.values(EquipmentCategory).map((c) => (
+                    {categoryNames.map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

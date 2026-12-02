@@ -11,6 +11,12 @@ export enum EquipmentCategory {
   CONFERENCE = 'ระบบประชุมทางไกล',
 }
 
+export interface CategoryItem {
+  id: string;
+  name: string;
+  description?: string;
+}
+
 export enum EquipmentStatus {
   AVAILABLE = 'available',
   BORROWED = 'borrowed',
@@ -46,7 +52,8 @@ export interface EquipmentItem {
   id: string;
   code: string;
   name: string;
-  category: EquipmentCategory;
+  categoryId?: string;
+  category: EquipmentCategory | string;
   location: string;
   status: EquipmentStatus;
   description: string;
@@ -59,7 +66,7 @@ export interface BorrowRecord {
   equipmentId: string;
   equipmentCode: string;
   equipmentName: string;
-  equipmentCategory: EquipmentCategory;
+  equipmentCategory: EquipmentCategory | string;
   equipmentLocation: string;
   borrowerId: string;
   borrowerName: string;

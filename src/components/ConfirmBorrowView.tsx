@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Calendar, ChevronLeft, Lock, Plus, Trash2 } from 'lucide-react';
-import { HOSPITAL_LOCATIONS } from '../data/seedData';
+import { HOSPITAL_LOCATIONS } from '../data/constants';
 import { EquipmentItem, EquipmentStatus, UserAccount } from '../types/equipment';
 import { formatThaiDate, validateBorrowForm } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';

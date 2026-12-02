@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Lock, MapPin, Search, X } from 'lucide-react';
-import { HOSPITAL_LOCATIONS } from '../data/seedData';
+import { HOSPITAL_LOCATIONS } from '../data/constants';
 import {
+  CategoryItem,
   EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
@@ -13,6 +14,7 @@ import { EquipmentIcon } from './EquipmentIcon';
 interface BorrowCatalogViewProps {
   user: UserAccount;
   equipment: EquipmentItem[];
+  categories?: CategoryItem[];
   defaultBorrowDate: string;
   defaultDueDate: string;
   onSubmitBorrow: (payload: {
@@ -25,8 +27,7 @@ interface BorrowCatalogViewProps {
   }) => void;
 }
 
-const CATEGORIES: (EquipmentCategory | 'ทั้งหมด')[] = [
-  'ทั้งหมด',
+const DEFAULT_CATEGORIES: string[] = [
   EquipmentCategory.PROJECTOR,
   EquipmentCategory.MICROPHONE,
   EquipmentCategory.CAMERA,
@@ -41,11 +42,18 @@ function formatEquipmentOption(item: EquipmentItem): string {
 export function BorrowCatalogView({
   user,
   equipment,
+  categories = [],
   defaultBorrowDate,
   defaultDueDate,
   onSubmitBorrow,
 }: BorrowCatalogViewProps) {
-  const [category, setCategory] = useState<EquipmentCategory | 'ทั้งหมด'>('ทั้งหมด');
+  const categoryOptions = useMemo(() => {
+    const names =
+      categories.length > 0 ? categories.map((c) => c.name) : DEFAULT_CATEGORIES;
+    return ['ทั้งหมด', ...names];
+  }, [categories]);
+
+  const [category, setCategory] = useState<string>('ทั้งหมด');
   const [selectedEquipmentId, setSelectedEquipmentId] = useState<string>('');
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [equipmentQuery, setEquipmentQuery] = useState('');
@@ -114,7 +122,7 @@ export function BorrowCatalogView({
     [equipment, selectedEquipmentId]
   );
 
-  const handleCategoryChange = (nextCategory: EquipmentCategory | 'ทั้งหมด') => {
+  const handleCategoryChange = (nextCategory: string) => {
     setCategory(nextCategory);
     setEquipmentQuery('');
     if (
@@ -208,12 +216,10 @@ export function BorrowCatalogView({
               <select
                 id="borrow-category"
                 value={category}
-                onChange={(e) =>
-                  handleCategoryChange(e.target.value as EquipmentCategory | 'ทั้งหมด')
-                }
+                onChange={(e) => handleCategoryChange(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
               >
-                {CATEGORIES.map((cat) => (
+                {categoryOptions.map((cat) => (
                   <option key={cat} value={cat}>
                     {cat}
                   </option>
