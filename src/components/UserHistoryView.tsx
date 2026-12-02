@@ -47,6 +47,7 @@ export function UserHistoryView({ user, records }: UserHistoryViewProps) {
           />
           <input
             type="search"
+            autoComplete="off"
             aria-label="ค้นหาประวัติการยืม"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

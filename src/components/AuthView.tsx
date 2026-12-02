@@ -291,7 +291,12 @@ export function AuthView({
               )}
 
               {pendingGoogleAuth ? (
-                <form onSubmit={handleGoogleProfileSubmit} noValidate className="space-y-4">
+                <form
+                  onSubmit={handleGoogleProfileSubmit}
+                  noValidate
+                  autoComplete="off"
+                  className="space-y-4"
+                >
                   <div className="space-y-1">
                     <h2 className="text-lg font-bold text-slate-900">
                       กรอกข้อมูลเพิ่มเติม (Google Login)
@@ -318,6 +323,7 @@ export function AuthView({
                       id="google-email"
                       type="email"
                       readOnly
+                      autoComplete="off"
                       value={pendingGoogleAuth.email}
                       className="w-full h-11 px-3.5 rounded-xl border border-slate-200 bg-slate-50 text-sm text-slate-600"
                     />
@@ -330,6 +336,7 @@ export function AuthView({
                     <input
                       id="google-name"
                       type="text"
+                      autoComplete="off"
                       value={googleName}
                       onChange={(e) => setGoogleName(e.target.value)}
                       placeholder="เช่น นภาพร ใจดี"
@@ -362,6 +369,7 @@ export function AuthView({
                     <input
                       id="google-phone"
                       type="tel"
+                      autoComplete="off"
                       value={googlePhone}
                       onChange={(e) => setGooglePhone(e.target.value)}
                       placeholder="เช่น 1234 หรือ 081-234-5678"
@@ -485,7 +493,12 @@ export function AuthView({
                         <div className="border-t border-slate-200 w-full" />
                       </div>
 
-                      <form onSubmit={(e) => void handleLoginSubmit(e)} noValidate className="space-y-4">
+                      <form
+                        onSubmit={(e) => void handleLoginSubmit(e)}
+                        noValidate
+                        autoComplete="off"
+                        className="space-y-4"
+                      >
                         {authError && (
                           <div
                             role="alert"
@@ -505,6 +518,7 @@ export function AuthView({
                           <input
                             id="login-email"
                             type="email"
+                            autoComplete="off"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="name@hospital.go.th"
@@ -528,6 +542,7 @@ export function AuthView({
                             <input
                               id="login-password"
                               type={showPassword ? 'text' : 'password'}
+                              autoComplete="new-password"
                               value={password}
                               onChange={(e) => setPassword(e.target.value)}
                               placeholder="กรอกรหัสผ่าน"
@@ -583,7 +598,12 @@ export function AuthView({
                       </p>
                     </>
                   ) : (
-                    <form onSubmit={(e) => void handleRegisterSubmit(e)} noValidate className="space-y-3.5">
+                    <form
+                      onSubmit={(e) => void handleRegisterSubmit(e)}
+                      noValidate
+                      autoComplete="off"
+                      className="space-y-3.5"
+                    >
                       {authError && (
                         <div
                           role="alert"
@@ -603,6 +623,7 @@ export function AuthView({
                         <input
                           id="reg-name"
                           type="text"
+                          autoComplete="off"
                           value={regName}
                           onChange={(e) => setRegName(e.target.value)}
                           placeholder="เช่น สมหญิง รักดี"
@@ -646,6 +667,7 @@ export function AuthView({
                         <input
                           id="reg-phone"
                           type="tel"
+                          autoComplete="off"
                           value={regPhone}
                           onChange={(e) => setRegPhone(e.target.value)}
                           placeholder="เช่น 1234 หรือ 081-234-5678"
@@ -668,6 +690,7 @@ export function AuthView({
                         <input
                           id="reg-email"
                           type="email"
+                          autoComplete="off"
                           value={email}
                           onChange={(e) => setEmail(e.target.value)}
                           placeholder="name@hospital.go.th"
@@ -690,6 +713,7 @@ export function AuthView({
                         <input
                           id="reg-password"
                           type="password"
+                          autoComplete="new-password"
                           value={password}
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="อย่างน้อย 6 ตัวอักษร"
@@ -766,6 +790,7 @@ export function AuthView({
               </div>
             ) : (
               <form
+                autoComplete="off"
                 onSubmit={async (e) => {
                   e.preventDefault();
                   setForgotError('');
@@ -799,6 +824,7 @@ export function AuthView({
                 <input
                   type="email"
                   required
+                  autoComplete="off"
                   value={forgotEmail}
                   onChange={(e) => setForgotEmail(e.target.value)}
                   placeholder="name@hospital.go.th"

@@ -1,10 +1,37 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isSupabaseConfigured } from '../lib/supabase';
+import { isSupabaseConfigured, normalizeSupabaseUrl } from '../lib/supabase';
 import { translateSupabaseError } from './supabaseService';
 
 test('isSupabaseConfigured is false when VITE_SUPABASE env vars are unset', () => {
   assert.equal(isSupabaseConfigured, false);
+});
+
+test('normalizeSupabaseUrl strips trailing slashes and /rest/v1 suffixes', () => {
+  assert.equal(
+    normalizeSupabaseUrl('https://demo.supabase.co'),
+    'https://demo.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('https://demo.supabase.co/'),
+    'https://demo.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('https://demo.supabase.co///'),
+    'https://demo.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('https://demo.supabase.co/rest/v1'),
+    'https://demo.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('  https://demo.supabase.co/rest/v1/  '),
+    'https://demo.supabase.co'
+  );
+  assert.equal(
+    normalizeSupabaseUrl('https://demo.supabase.co/REST/V1/'),
+    'https://demo.supabase.co'
+  );
 });
 
 test('translateSupabaseError translates Supabase Auth and RLS errors to Thai', () => {

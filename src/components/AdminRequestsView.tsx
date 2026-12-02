@@ -72,6 +72,7 @@ export function AdminRequestsView({
           />
           <input
             type="search"
+            autoComplete="off"
             aria-label="ค้นหาคำขอยืม"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

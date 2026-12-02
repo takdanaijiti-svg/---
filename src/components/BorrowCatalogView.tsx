@@ -188,6 +188,7 @@ export function BorrowCatalogView({
       <form
         onSubmit={handleSubmit}
         noValidate
+        autoComplete="off"
         className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-6"
       >
         {/* Step 1: 2 Dropdowns for Category & Available Equipment */}
@@ -310,6 +311,7 @@ export function BorrowCatalogView({
                         <input
                           ref={searchInputRef}
                           type="search"
+                          autoComplete="off"
                           aria-label="ค้นหาอุปกรณ์ที่ว่าง"
                           value={equipmentQuery}
                           onChange={(e) => setEquipmentQuery(e.target.value)}
@@ -474,6 +476,7 @@ export function BorrowCatalogView({
               <input
                 id="borrow-date"
                 type="date"
+                autoComplete="off"
                 value={borrowDate}
                 onChange={(e) => setBorrowDate(e.target.value)}
                 className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
@@ -498,6 +501,7 @@ export function BorrowCatalogView({
               <input
                 id="due-date"
                 type="date"
+                autoComplete="off"
                 value={dueDate}
                 min={borrowDate}
                 onChange={(e) => setDueDate(e.target.value)}

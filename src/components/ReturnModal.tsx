@@ -110,7 +110,7 @@ export function ReturnModal({
           )
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form onSubmit={handleSubmit} autoComplete="off" className="space-y-4">
           {isAdmin && (
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-2">
@@ -129,6 +129,7 @@ export function ReturnModal({
                     <input
                       type="radio"
                       name="return-condition"
+                      autoComplete="off"
                       value={opt}
                       checked={condition === opt}
                       onChange={() => setCondition(opt)}

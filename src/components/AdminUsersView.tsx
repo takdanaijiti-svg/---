@@ -46,6 +46,7 @@ export function AdminUsersView({
           />
           <input
             type="search"
+            autoComplete="off"
             aria-label="ค้นหาชื่อหรือหน่วยงานผู้ใช้งาน"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

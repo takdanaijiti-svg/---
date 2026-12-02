@@ -64,6 +64,7 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
           />
           <input
             type="search"
+            autoComplete="off"
             aria-label="ค้นหาในรายงาน"
             value={query}
             onChange={(e) => setQuery(e.target.value)}

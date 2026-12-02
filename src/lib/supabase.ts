@@ -1,6 +1,14 @@
 import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
-const supabaseUrl = (import.meta.env?.VITE_SUPABASE_URL ?? '').trim();
+export function normalizeSupabaseUrl(raw: string): string {
+  return raw
+    .trim()
+    .replace(/\/+$/, '')
+    .replace(/\/rest\/v1$/i, '')
+    .replace(/\/+$/, '');
+}
+
+const supabaseUrl = normalizeSupabaseUrl(import.meta.env?.VITE_SUPABASE_URL ?? '');
 const supabaseAnonKey = (import.meta.env?.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
 function isValidHttpUrl(value: string): boolean {

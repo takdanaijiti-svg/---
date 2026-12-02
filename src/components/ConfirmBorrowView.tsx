@@ -89,7 +89,12 @@ export function ConfirmBorrowView({
         </div>
       </div>
 
-      <form onSubmit={handleSubmit} noValidate className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8">
+      <form
+        onSubmit={handleSubmit}
+        noValidate
+        autoComplete="off"
+        className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8"
+      >
         {/* Left Column: Borrower Info + Usage Details */}
         <div className="lg:col-span-7 space-y-5">
           {/* Locked Borrower Info Card */}
@@ -148,6 +153,7 @@ export function ConfirmBorrowView({
                 <input
                   id="borrow-date"
                   type="date"
+                  autoComplete="off"
                   value={borrowDate}
                   onChange={(e) => setBorrowDate(e.target.value)}
                   className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
@@ -173,6 +179,7 @@ export function ConfirmBorrowView({
                 <input
                   id="due-date"
                   type="date"
+                  autoComplete="off"
                   value={dueDate}
                   min={borrowDate}
                   onChange={(e) => setDueDate(e.target.value)}

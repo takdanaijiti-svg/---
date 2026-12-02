@@ -161,6 +161,7 @@ export function AdminInventoryView({
           />
           <input
             type="search"
+            autoComplete="off"
             aria-label="ค้นหาอุปกรณ์ในคลัง"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -390,7 +391,7 @@ export function AdminInventoryView({
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-3.5">
+            <form onSubmit={handleSave} autoComplete="off" className="space-y-3.5">
               {formError && (
                 <div className="p-3 rounded-xl bg-rose-50 text-xs text-rose-700 border border-rose-200">
                   {formError}
@@ -405,6 +406,7 @@ export function AdminInventoryView({
                   <input
                     id="eq-code"
                     type="text"
+                    autoComplete="off"
                     value={formCode}
                     onChange={(e) => setFormCode(e.target.value)}
                     placeholder="เช่น P003"
@@ -437,6 +439,7 @@ export function AdminInventoryView({
                 <input
                   id="eq-name"
                   type="text"
+                  autoComplete="off"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
                   placeholder="เช่น โปรเจกเตอร์ Sony Laser"
@@ -452,6 +455,7 @@ export function AdminInventoryView({
                   <input
                     id="eq-loc"
                     type="text"
+                    autoComplete="off"
                     value={formLocation}
                     onChange={(e) => setFormLocation(e.target.value)}
                     className="w-full h-10 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
@@ -481,6 +485,7 @@ export function AdminInventoryView({
                 <input
                   id="eq-acc"
                   type="text"
+                  autoComplete="off"
                   value={formAccessories}
                   onChange={(e) => setFormAccessories(e.target.value)}
                   placeholder="เช่น สาย HDMI, รีโมท, กระเป๋า"
