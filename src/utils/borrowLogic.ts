@@ -70,22 +70,101 @@ export function validateLoginInput(email: string, password: string): ValidationR
   };
 }
 
+export interface PasswordStrengthResult {
+  score: 0 | 1 | 2 | 3 | 4;
+  label: string;
+  level: 'empty' | 'weak' | 'fair' | 'good' | 'strong';
+  checks: {
+    minLength: boolean;
+    hasUpper: boolean;
+    hasLower: boolean;
+    hasNumber: boolean;
+  };
+  isValid: boolean;
+}
+
+export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
+  const checks = {
+    minLength: password.length >= 8,
+    hasUpper: /[A-Z]/.test(password),
+    hasLower: /[a-z]/.test(password),
+    hasNumber: /[0-9]/.test(password),
+  };
+
+  if (!password) {
+    return {
+      score: 0,
+      label: 'กรุณากรอกรหัสผ่าน',
+      level: 'empty',
+      checks,
+      isValid: false,
+    };
+  }
+
+  const passedCount = Object.values(checks).filter(Boolean).length;
+  const isValid =
+    checks.minLength && checks.hasUpper && checks.hasLower && checks.hasNumber;
+
+  if (passedCount <= 1) {
+    return { score: 1, label: 'อ่อนมาก', level: 'weak', checks, isValid: false };
+  }
+  if (passedCount === 2) {
+    return { score: 2, label: 'อ่อน', level: 'fair', checks, isValid: false };
+  }
+  if (passedCount === 3) {
+    return { score: 3, label: 'ปานกลาง', level: 'good', checks, isValid: false };
+  }
+  return { score: 4, label: 'ปลอดภัยสูง', level: 'strong', checks, isValid };
+}
+
+export function resolveDepartmentValue(
+  selectedDepartment: string,
+  customDepartment: string,
+  otherOptionLabel = 'อื่นๆ (โปรดระบุ)'
+): string {
+  if (selectedDepartment === otherOptionLabel) {
+    return customDepartment.trim();
+  }
+  return selectedDepartment.trim();
+}
+
 export function validateRegisterInput(input: {
   name: string;
   email: string;
   password: string;
   department: string;
+  customDepartment?: string;
   phone: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
   if (!input.name.trim()) {
     errors.name = 'กรุณากรอกชื่อ-นามสกุล';
   }
-  const loginCheck = validateLoginInput(input.email, input.password);
-  Object.assign(errors, loginCheck.errors);
-  if (!input.department.trim()) {
-    errors.department = 'กรุณาเลือกหน่วยงาน / แผนก';
+
+  const trimmedEmail = input.email.trim();
+  if (!trimmedEmail) {
+    errors.email = 'กรุณากรอกอีเมลบุคลากร';
+  } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+    errors.email = 'รูปแบบอีเมลไม่ถูกต้อง';
   }
+
+  const pwCheck = evaluatePasswordStrength(input.password);
+  if (!pwCheck.isValid) {
+    errors.password =
+      'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร ประกอบด้วยตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข';
+  }
+
+  const resolvedDept = resolveDepartmentValue(
+    input.department,
+    input.customDepartment ?? ''
+  );
+  if (!resolvedDept) {
+    errors.department =
+      input.department === 'อื่นๆ (โปรดระบุ)'
+        ? 'กรุณาระบุชื่อหน่วยงาน / กลุ่มงานของคุณ'
+        : 'กรุณาเลือกหน่วยงาน / แผนก';
+  }
+
   if (!input.phone.trim() || input.phone.replace(/\D/g, '').length < 3) {
     errors.phone = 'กรุณากรอกเบอร์โทร (ภายใน) ที่ติดต่อได้';
   }
@@ -244,6 +323,90 @@ export function computeAdminStats(
     returnPendingCount,
     activeLoans,
     overdueLoans,
+  };
+}
+
+export interface DueAlertItem {
+  record: BorrowRecord;
+  daysDiff: number; // < 0 = overdue, 0 = due today, 1..2 = due soon
+  severity: 'overdue' | 'due_soon';
+}
+
+export interface DashboardAnalytics {
+  statusBreakdown: {
+    available: { count: number; percent: number };
+    borrowed: { count: number; percent: number };
+    unavailable: { count: number; percent: number };
+    total: number;
+  };
+  topBorrowed: EquipmentItem[];
+  dueAlerts: DueAlertItem[];
+}
+
+function diffIsoDays(dueDateIso: string, todayIso: string): number | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDateIso) || !/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) {
+    return null;
+  }
+  const dueMs = Date.parse(`${dueDateIso}T00:00:00Z`);
+  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
+  if (Number.isNaN(dueMs) || Number.isNaN(todayMs)) return null;
+  return Math.round((dueMs - todayMs) / 86400000);
+}
+
+export function computeDashboardAnalytics(
+  equipment: EquipmentItem[],
+  records: BorrowRecord[],
+  todayIso: string,
+  dueSoonThresholdDays = 2
+): DashboardAnalytics {
+  const total = equipment.length;
+  const availableCount = equipment.filter(
+    (e) => e.status === EquipmentStatus.AVAILABLE
+  ).length;
+  const borrowedCount = equipment.filter(
+    (e) => e.status === EquipmentStatus.BORROWED
+  ).length;
+  const unavailableCount = equipment.filter(
+    (e) =>
+      e.status === EquipmentStatus.MAINTENANCE || e.status === EquipmentStatus.DAMAGED
+  ).length;
+
+  const pct = (count: number) => (total > 0 ? Math.round((count / total) * 100) : 0);
+
+  const topBorrowed = [...equipment]
+    .sort((a, b) => {
+      const diff = (b.borrowCount ?? 0) - (a.borrowCount ?? 0);
+      if (diff !== 0) return diff;
+      return a.code.localeCompare(b.code);
+    })
+    .slice(0, 5);
+
+  const dueAlerts: DueAlertItem[] = records
+    .filter(
+      (rec) =>
+        rec.status === BorrowStatus.ACTIVE || rec.status === BorrowStatus.RETURN_PENDING
+    )
+    .map((rec) => {
+      const daysDiff = diffIsoDays(rec.dueDate, todayIso);
+      if (daysDiff === null || daysDiff > dueSoonThresholdDays) return null;
+      return {
+        record: rec,
+        daysDiff,
+        severity: daysDiff < 0 ? ('overdue' as const) : ('due_soon' as const),
+      };
+    })
+    .filter((item): item is DueAlertItem => item !== null)
+    .sort((a, b) => a.daysDiff - b.daysDiff);
+
+  return {
+    statusBreakdown: {
+      available: { count: availableCount, percent: pct(availableCount) },
+      borrowed: { count: borrowedCount, percent: pct(borrowedCount) },
+      unavailable: { count: unavailableCount, percent: pct(unavailableCount) },
+      total,
+    },
+    topBorrowed,
+    dueAlerts,
   };
 }
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  Check,
   CheckCircle2,
   Eye,
   EyeOff,
@@ -10,7 +11,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { HOSPITAL_DEPARTMENTS } from '../data/constants';
+import { HOSPITAL_DEPARTMENTS, OTHER_DEPARTMENT_OPTION } from '../data/constants';
 import {
   sendPasswordReset,
   signInWithEmail,
@@ -19,7 +20,12 @@ import {
   translateSupabaseError,
 } from '../services/supabaseService';
 import { UserAccount } from '../types/equipment';
-import { validateLoginInput, validateRegisterInput } from '../utils/borrowLogic';
+import {
+  evaluatePasswordStrength,
+  resolveDepartmentValue,
+  validateLoginInput,
+  validateRegisterInput,
+} from '../utils/borrowLogic';
 
 interface AuthViewProps {
   isSupabaseConfigured: boolean;
@@ -51,7 +57,9 @@ export function AuthView({
 
   const [regName, setRegName] = useState('');
   const [regDepartment, setRegDepartment] = useState(HOSPITAL_DEPARTMENTS[0]);
+  const [regCustomDepartment, setRegCustomDepartment] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [showRegPassword, setShowRegPassword] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [authError, setAuthError] = useState('');
@@ -62,9 +70,12 @@ export function AuthView({
   // Additional Google Profile Onboarding Form
   const [googleName, setGoogleName] = useState(pendingGoogleAuth?.defaultName ?? '');
   const [googleDept, setGoogleDept] = useState(HOSPITAL_DEPARTMENTS[0]);
+  const [googleCustomDept, setGoogleCustomDept] = useState('');
   const [googlePhone, setGooglePhone] = useState('');
   const [googleError, setGoogleError] = useState('');
   const [googleSubmitting, setGoogleSubmitting] = useState(false);
+
+  const passwordStrength = evaluatePasswordStrength(password);
 
   // Forgot Password Modal
   const [showForgotModal, setShowForgotModal] = useState(false);
@@ -128,16 +139,19 @@ export function AuthView({
       email,
       password,
       department: regDepartment,
+      customDepartment: regCustomDepartment,
       phone: regPhone,
     });
-    const nextErrors = { ...validation.errors };
-    if (password.length < 6) {
-      nextErrors.password = 'รหัสผ่านต้องมีอย่างน้อย 6 ตัวอักษร';
-    }
-    if (Object.keys(nextErrors).length > 0) {
-      setErrors(nextErrors);
+    if (!validation.valid) {
+      setErrors(validation.errors);
       return;
     }
+
+    const finalDepartment = resolveDepartmentValue(
+      regDepartment,
+      regCustomDepartment,
+      OTHER_DEPARTMENT_OPTION
+    );
 
     setErrors({});
     setSubmitting(true);
@@ -147,7 +161,7 @@ export function AuthView({
         name: regName,
         email,
         password,
-        department: regDepartment,
+        department: finalDepartment,
         phone: regPhone,
       });
       await onAuthSuccess(userProfile);
@@ -184,6 +198,19 @@ export function AuthView({
       setGoogleError('กรุณากรอกชื่อ-นามสกุล');
       return;
     }
+    const resolvedDept = resolveDepartmentValue(
+      googleDept,
+      googleCustomDept,
+      OTHER_DEPARTMENT_OPTION
+    );
+    if (
+      !resolvedDept ||
+      resolvedDept === 'รอระบุหน่วยงาน' ||
+      resolvedDept === 'ไม่ระบุหน่วยงาน'
+    ) {
+      setGoogleError('กรุณาระบุชื่อหน่วยงาน / กลุ่มงานให้ครบถ้วน');
+      return;
+    }
     if (!googlePhone.trim() || googlePhone.replace(/\D/g, '').length < 3) {
       setGoogleError('กรุณากรอกเบอร์โทร (ภายใน) ที่ติดต่อได้');
       return;
@@ -195,7 +222,7 @@ export function AuthView({
         id: pendingGoogleAuth.id,
         email: pendingGoogleAuth.email,
         name: googleName.trim(),
-        department: googleDept,
+        department: resolvedDept,
         phone: googlePhone.trim(),
       });
     } catch (err) {
@@ -349,7 +376,12 @@ export function AuthView({
                     <select
                       id="google-dept"
                       value={googleDept}
-                      onChange={(e) => setGoogleDept(e.target.value)}
+                      onChange={(e) => {
+                        setGoogleDept(e.target.value);
+                        if (e.target.value !== OTHER_DEPARTMENT_OPTION) {
+                          setGoogleCustomDept('');
+                        }
+                      }}
                       className="w-full h-11 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
                     >
                       {HOSPITAL_DEPARTMENTS.map((dept) => (
@@ -358,6 +390,17 @@ export function AuthView({
                         </option>
                       ))}
                     </select>
+                    {googleDept === OTHER_DEPARTMENT_OPTION && (
+                      <input
+                        id="google-custom-dept"
+                        type="text"
+                        autoComplete="off"
+                        value={googleCustomDept}
+                        onChange={(e) => setGoogleCustomDept(e.target.value)}
+                        placeholder="ระบุชื่อหน่วยงาน / กลุ่มงานของคุณ"
+                        className="mt-2 w-full h-11 px-3.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                      />
+                    )}
                   </div>
 
                   <div>
@@ -644,8 +687,22 @@ export function AuthView({
                         <select
                           id="reg-dept"
                           value={regDepartment}
-                          onChange={(e) => setRegDepartment(e.target.value)}
-                          className="w-full h-11 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                          onChange={(e) => {
+                            setRegDepartment(e.target.value);
+                            if (e.target.value !== OTHER_DEPARTMENT_OPTION) {
+                              setRegCustomDepartment('');
+                            }
+                            if (errors.department) {
+                              setErrors((prev) => {
+                                const next = { ...prev };
+                                delete next.department;
+                                return next;
+                              });
+                            }
+                          }}
+                          className={`w-full h-11 px-3 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                            errors.department ? 'border-rose-400' : 'border-slate-200'
+                          }`}
                         >
                           {HOSPITAL_DEPARTMENTS.map((dept) => (
                             <option key={dept} value={dept}>
@@ -653,6 +710,22 @@ export function AuthView({
                             </option>
                           ))}
                         </select>
+                        {regDepartment === OTHER_DEPARTMENT_OPTION && (
+                          <input
+                            id="reg-custom-dept"
+                            type="text"
+                            autoComplete="off"
+                            value={regCustomDepartment}
+                            onChange={(e) => setRegCustomDepartment(e.target.value)}
+                            placeholder="ระบุชื่อหน่วยงาน / กลุ่มงานของคุณ"
+                            className={`mt-2 w-full h-11 px-3.5 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                              errors.department ? 'border-rose-400' : 'border-slate-200'
+                            }`}
+                          />
+                        )}
+                        {errors.department && (
+                          <p className="text-xs text-rose-600 mt-1">{errors.department}</p>
+                        )}
                       </div>
 
                       <div>
@@ -708,17 +781,98 @@ export function AuthView({
                         >
                           กำหนดรหัสผ่าน
                         </label>
-                        <input
-                          id="reg-password"
-                          type="password"
-                          autoComplete="new-password"
-                          value={password}
-                          onChange={(e) => setPassword(e.target.value)}
-                          placeholder="อย่างน้อย 6 ตัวอักษร"
-                          className={`w-full h-11 px-3.5 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
-                            errors.password ? 'border-rose-400' : 'border-slate-200'
-                          }`}
-                        />
+                        <div className="relative">
+                          <input
+                            id="reg-password"
+                            type={showRegPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="อย่างน้อย 8 ตัวอักษร (A-Z, a-z, 0-9)"
+                            className={`w-full h-11 pl-3.5 pr-11 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                              errors.password ? 'border-rose-400' : 'border-slate-200'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            aria-label={showRegPassword ? 'ซ่อนรหัสผ่าน' : 'แสดงรหัสผ่าน'}
+                            onClick={() => setShowRegPassword((prev) => !prev)}
+                            className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg"
+                          >
+                            {showRegPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+
+                        {/* Live Password Strength Meter & Checklist */}
+                        <div className="mt-2.5 p-3 rounded-xl bg-slate-50 border border-slate-200/80 space-y-2">
+                          <div className="flex items-center justify-between text-[11px]">
+                            <span className="font-medium text-slate-500">ความปลอดภัยรหัสผ่าน</span>
+                            <span
+                              className={`font-semibold ${
+                                passwordStrength.level === 'strong'
+                                  ? 'text-emerald-700'
+                                  : passwordStrength.level === 'good' ||
+                                      passwordStrength.level === 'fair'
+                                    ? 'text-amber-700'
+                                    : passwordStrength.level === 'weak'
+                                      ? 'text-rose-600'
+                                      : 'text-slate-400'
+                              }`}
+                            >
+                              {passwordStrength.label}
+                            </span>
+                          </div>
+                          <div className="grid grid-cols-4 gap-1.5" aria-hidden="true">
+                            {[1, 2, 3, 4].map((step) => {
+                              const active = passwordStrength.score >= step;
+                              const barColor = !active
+                                ? 'bg-slate-200'
+                                : passwordStrength.level === 'strong'
+                                  ? 'bg-emerald-500'
+                                  : passwordStrength.level === 'good' ||
+                                      passwordStrength.level === 'fair'
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500';
+                              return (
+                                <div
+                                  key={step}
+                                  className={`h-1.5 rounded-full transition-colors ${barColor}`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <ul className="grid grid-cols-2 gap-x-2 gap-y-1 pt-0.5 text-[11px]">
+                            {[
+                              { ok: passwordStrength.checks.minLength, text: 'อย่างน้อย 8 ตัวอักษร' },
+                              { ok: passwordStrength.checks.hasUpper, text: 'ตัวพิมพ์ใหญ่ (A-Z)' },
+                              { ok: passwordStrength.checks.hasLower, text: 'ตัวพิมพ์เล็ก (a-z)' },
+                              { ok: passwordStrength.checks.hasNumber, text: 'ตัวเลข (0-9)' },
+                            ].map((rule) => (
+                              <li
+                                key={rule.text}
+                                className={`flex items-center gap-1.5 ${
+                                  rule.ok ? 'text-emerald-700 font-medium' : 'text-slate-500'
+                                }`}
+                              >
+                                <span
+                                  className={`w-3.5 h-3.5 rounded-full inline-flex items-center justify-center shrink-0 ${
+                                    rule.ok
+                                      ? 'bg-emerald-100 text-emerald-700'
+                                      : 'bg-slate-200 text-slate-400'
+                                  }`}
+                                >
+                                  <Check className="w-2.5 h-2.5" aria-hidden="true" />
+                                </span>
+                                <span>{rule.text}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+
                         {errors.password && (
                           <p className="text-xs text-rose-600 mt-1">{errors.password}</p>
                         )}

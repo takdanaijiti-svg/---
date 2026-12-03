@@ -7,11 +7,13 @@ import {
   LayoutDashboard,
   LogOut,
   Plus,
+  Settings,
   ShieldCheck,
   UserCheck,
   Users,
 } from 'lucide-react';
 import { AdminTab, UserAccount } from '../types/equipment';
+import { MobileBottomDock } from './MobileBottomDock';
 
 interface AdminLayoutProps {
   activeTab: AdminTab;
@@ -19,6 +21,7 @@ interface AdminLayoutProps {
   user: UserAccount;
   pendingCount: number;
   onSwitchToUser: () => void;
+  onOpenProfileSettings: () => void;
   onLogout: () => void;
   children: React.ReactNode;
 }
@@ -44,7 +47,7 @@ const ADMIN_NAV_ITEMS: {
   {
     id: 'inventory',
     label: 'คลังอุปกรณ์โสตฯ',
-    mobileLabel: 'คลังอุปกรณ์',
+    mobileLabel: 'คลัง',
     icon: <Boxes className="w-5 h-5" />,
   },
   {
@@ -67,43 +70,63 @@ export function AdminLayout({
   user,
   pendingCount,
   onSwitchToUser,
+  onOpenProfileSettings,
   onLogout,
   children,
 }: AdminLayoutProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const mobileMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMobileMenuOpen(false);
       }
     };
     document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#F8FAFC] flex flex-col">
-      {/* Desktop Top Navigation Bar (Consistent with User Navbar) */}
-      <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          {/* Zone 1: Brand Title */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('overview')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
-          >
-            <span className="w-8 h-8 rounded-xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center">
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
-            </span>
-            <span className="text-base font-bold tracking-tight text-slate-900">
-              โสตทัศนศึกษา · Admin
-            </span>
-          </button>
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col md:flex-row">
+      {/* Desktop Left Sidebar (Modern SaaS Admin Dashboard) */}
+      <aside
+        aria-label="แถบเมนูด้านข้างผู้ดูแลระบบ"
+        className="hidden md:flex md:flex-col md:justify-between w-64 shrink-0 bg-white border-r border-slate-200 h-screen sticky top-0"
+      >
+        <div className="flex flex-col min-h-0">
+          {/* Brand Header */}
+          <div className="px-5 py-5 border-b border-slate-100">
+            <button
+              type="button"
+              onClick={() => onSelectTab('overview')}
+              className="flex items-center gap-3 text-left w-full"
+            >
+              <span className="w-9 h-9 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
+                <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
+              </span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-slate-900 truncate">
+                  โสตทัศนศึกษา
+                </div>
+                <div className="text-[11px] font-medium text-[#0D7A6E] truncate">
+                  ศูนย์จัดการระบบ (Admin)
+                </div>
+              </div>
+            </button>
+          </div>
 
-          {/* Zone 2: 5 Admin Top Bar Links */}
-          <nav className="flex items-center gap-4 lg:gap-6" aria-label="เมนูผู้ดูแลระบบ">
+          {/* Vertical Navigation Links */}
+          <nav className="px-3 py-4 space-y-1 overflow-y-auto" aria-label="เมนูผู้ดูแลระบบ">
             {ADMIN_NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
@@ -112,164 +135,188 @@ export function AdminLayout({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`relative py-5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 ${
+                  className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl text-sm transition-colors text-left ${
                     isActive
-                      ? 'text-[#0D7A6E] font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
+                      ? 'bg-[#EFFAF7] text-[#0D7A6E] font-semibold'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
                   }`}
                 >
-                  <span>{item.label}</span>
+                  <span className="flex items-center gap-3 min-w-0">
+                    <span className={isActive ? 'text-[#0D7A6E]' : 'text-slate-400'}>
+                      {item.icon}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </span>
                   {item.id === 'requests' && pendingCount > 0 && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#0D7A6E] text-white text-[11px] font-semibold inline-flex items-center justify-center tabular-nums">
+                    <span className="min-w-[20px] h-5 px-1.5 rounded-md bg-amber-100 text-amber-800 text-[11px] font-bold inline-flex items-center justify-center tabular-nums shrink-0">
                       {pendingCount}
                     </span>
-                  )}
-                  {isActive && (
-                    <span
-                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#0D7A6E] rounded-full"
-                      aria-hidden="true"
-                    />
                   )}
                 </button>
               );
             })}
           </nav>
+        </div>
 
-          {/* Zone 3: Admin Account Menu */}
-          <div className="relative shrink-0" ref={menuRef}>
+        {/* Bottom Admin Profile & Role Footer */}
+        <div className="p-4 border-t border-slate-200 bg-slate-50/50 space-y-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-slate-900 truncate">{user.name}</div>
+              <div className="text-[11px] font-medium text-[#0D7A6E] truncate">
+                ผู้ดูแลระบบ (Admin)
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">{user.department}</div>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              className="flex items-center gap-2.5 h-10 pl-2 pr-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              onClick={onOpenProfileSettings}
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-2 transition-colors"
             >
-              <span className="w-7 h-7 rounded-full bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center">
-                <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <span className="text-sm font-medium text-slate-800 max-w-[140px] truncate">
-                {user.name}
-              </span>
-              <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
+              <Settings className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+              <span className="truncate">ตั้งค่าโปรไฟล์ / หน่วยงาน</span>
             </button>
 
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-lg p-2 space-y-1 z-50"
-              >
-                <div className="px-3 py-2.5 border-b border-slate-100 space-y-0.5">
-                  <div className="text-sm font-semibold text-slate-900">{user.name}</div>
-                  <div className="text-xs text-[#0D7A6E] font-medium">
-                    ผู้ดูแลระบบ · {user.department}
-                  </div>
-                  <div className="text-xs text-slate-500 tabular-nums">
-                    เบอร์โทร (ภายใน): {user.phone}
-                  </div>
-                  <div className="text-xs text-slate-400 truncate">{user.email}</div>
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onSwitchToUser();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-[#EFFAF7] hover:text-[#0D7A6E] transition-colors text-left"
-                >
-                  <UserCheck className="w-4 h-4" aria-hidden="true" />
-                  สลับเป็นมุมมองผู้ใช้งาน (User)
-                </button>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onLogout();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors text-left"
-                >
-                  <LogOut className="w-4 h-4" aria-hidden="true" />
-                  ออกจากระบบ
-                </button>
-              </div>
-            )}
+            <button
+              type="button"
+              onClick={onSwitchToUser}
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#C6EAE1] hover:text-[#0D7A6E] text-xs font-medium text-slate-700 inline-flex items-center gap-2 transition-colors"
+            >
+              <UserCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">สลับเป็นโหมดผู้ใช้งาน (User)</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs font-medium text-slate-600 inline-flex items-center gap-2 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>ออกจากระบบ</span>
+            </button>
           </div>
         </div>
-      </header>
+      </aside>
 
       {/* Mobile Top Header for Admin */}
-      <header className="md:hidden bg-white border-b border-slate-200 px-4 h-14 flex items-center justify-between">
+      <header className="md:hidden bg-white border-b border-slate-200 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center shrink-0">
+          <span className="w-8 h-8 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
             <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
           </span>
           <div className="min-w-0">
             <div className="text-sm font-bold text-slate-900 truncate">ผู้ดูแลระบบโสตฯ</div>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+
+        {/* Consolidated Mobile Profile Dropdown Menu */}
+        <div className="relative shrink-0" ref={mobileMenuRef}>
           <button
             type="button"
-            onClick={onSwitchToUser}
-            className="h-9 px-3 rounded-xl border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
+            aria-expanded={mobileMenuOpen}
+            aria-haspopup="menu"
+            aria-label="เปิดเมนูโปรไฟล์ผู้ดูแลระบบ"
+            className="h-9 pl-1.5 pr-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 inline-flex items-center gap-2 transition-colors"
           >
-            โหมดผู้ยืม
+            <span className="w-6 h-6 rounded-lg bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center shrink-0">
+              <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+            </span>
+            <span className="text-xs font-semibold text-slate-800 max-w-[100px] truncate">
+              {user.name.split(' ')[0]}
+            </span>
+            <ChevronDown
+              className={`w-3.5 h-3.5 text-slate-400 transition-transform ${
+                mobileMenuOpen ? 'rotate-180' : ''
+              }`}
+              aria-hidden="true"
+            />
           </button>
-          <button
-            type="button"
-            aria-label="ออกจากระบบ"
-            onClick={onLogout}
-            className="w-9 h-9 rounded-xl border border-rose-200 text-rose-600 flex items-center justify-center"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+
+          {mobileMenuOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-lg p-2 space-y-1 z-50"
+            >
+              <div className="px-3 py-2.5 border-b border-slate-100 space-y-0.5">
+                <div className="text-sm font-semibold text-slate-900 truncate">{user.name}</div>
+                <div className="text-xs font-medium text-[#0D7A6E] truncate">
+                  ผู้ดูแลระบบ · {user.department}
+                </div>
+                <div className="text-[11px] text-slate-400 truncate">{user.email}</div>
+              </div>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onOpenProfileSettings();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors text-left"
+              >
+                <Settings className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />
+                <span>ตั้งค่าโปรไฟล์ / หน่วยงาน</span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  onSwitchToUser();
+                }}
+                className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-[#EFFAF7] hover:text-[#0D7A6E] transition-colors text-left"
+              >
+                <UserCheck className="w-4 h-4 text-[#0D7A6E] shrink-0" aria-hidden="true" />
+                <span>สลับเป็นโหมดผู้ยืม (User)</span>
+              </button>
+
+              <div className="pt-1 mt-1 border-t border-slate-100">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onLogout();
+                  }}
+                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold text-rose-600 hover:bg-rose-50 transition-colors text-left"
+                >
+                  <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  <span>ออกจากระบบ</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
-      {/* Main Content Viewport (Same max-w-7xl mx-auto px-6 width as User pages) */}
-      <main className="flex-1 min-w-0 pb-24 md:pb-10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-2 md:py-8">
+      {/* Main Content Viewport */}
+      <main className="flex-1 min-w-0 pb-28 md:pb-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2 md:py-8">
           {children}
         </div>
       </main>
 
-      {/* Mobile Fixed Bottom Navigation Bar for Admin */}
-      <nav
-        aria-label="แถบนำทางผู้ดูแลระบบ"
-        className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
-      >
-        <div className="grid grid-cols-5 h-16 items-center">
-          {ADMIN_NAV_ITEMS.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectTab(item.id)}
-                aria-current={isActive ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
-                  isActive ? 'text-[#0D7A6E]' : 'text-slate-500'
-                }`}
-              >
-                <span
-                  className={`px-2.5 py-1 rounded-xl ${
-                    isActive ? 'bg-[#E6F6F3]' : 'bg-transparent'
-                  }`}
-                >
-                  {item.icon}
-                </span>
-                <span className="text-[10px] font-medium leading-none">{item.mobileLabel}</span>
-                {item.id === 'requests' && pendingCount > 0 && (
-                  <span className="absolute top-1.5 right-4 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums">
-                    {pendingCount}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
-      </nav>
+      {/* Mobile Floating Pill Bottom Navigation Dock for Admin */}
+      <MobileBottomDock
+        name="admin-mobile-dock"
+        ariaLabel="แถบนำทางผู้ดูแลระบบ"
+        activeId={activeTab}
+        onSelect={(id) => onSelectTab(id as AdminTab)}
+        items={ADMIN_NAV_ITEMS.map((item) => ({
+          id: item.id,
+          label: item.mobileLabel,
+          icon: item.icon,
+          badgeCount: item.id === 'requests' ? pendingCount : undefined,
+        }))}
+      />
     </div>
   );
 }

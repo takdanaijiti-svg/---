@@ -8,6 +8,7 @@ import {
   buildFallbackUserRowFromAuth,
   buildRegisterUserRow,
   isGoogleAuthUser,
+  isIncompleteUserProfile,
   mapBorrowRecordRow,
   mapCategoryRow,
   mapEquipmentRow,
@@ -154,6 +155,29 @@ test('isGoogleAuthUser detects Google OAuth provider accurately', () => {
   );
   assert.equal(
     isGoogleAuthUser({ app_metadata: { provider: 'email' }, identities: [] }),
+    false
+  );
+});
+
+test('isIncompleteUserProfile flags placeholder departments and missing phone numbers', () => {
+  assert.equal(
+    isIncompleteUserProfile({ department: 'รอระบุหน่วยงาน', phone: '1234' }),
+    true
+  );
+  assert.equal(
+    isIncompleteUserProfile({ department: 'ไม่ระบุหน่วยงาน', phone: '1234' }),
+    true
+  );
+  assert.equal(
+    isIncompleteUserProfile({ department: 'กลุ่มงานเภสัชกรรม', phone: '-' }),
+    true
+  );
+  assert.equal(
+    isIncompleteUserProfile({ department: 'กลุ่มงานเภสัชกรรม', phone: '12' }),
+    true
+  );
+  assert.equal(
+    isIncompleteUserProfile({ department: 'กลุ่มงานเภสัชกรรม', phone: '1240' }),
     false
   );
 });

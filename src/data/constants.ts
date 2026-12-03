@@ -7,6 +7,8 @@ export const HOSPITAL_LOCATIONS: string[] = [
   'งานนอกสถานที่ / หน่วยแพทย์เคลื่อนที่',
 ];
 
+export const OTHER_DEPARTMENT_OPTION = 'อื่นๆ (โปรดระบุ)';
+
 export const HOSPITAL_DEPARTMENTS: string[] = [
   'งานประชาสัมพันธ์',
   'งานโสตทัศนศึกษา',
@@ -16,4 +18,5 @@ export const HOSPITAL_DEPARTMENTS: string[] = [
   'ศูนย์พัฒนาคุณภาพ (HA)',
   'กลุ่มงานอายุรกรรม',
   'งานบริหารทั่วไป',
+  OTHER_DEPARTMENT_OPTION,
 ];

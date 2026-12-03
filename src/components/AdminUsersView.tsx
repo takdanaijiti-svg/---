@@ -56,45 +56,33 @@ export function AdminUsersView({
         </div>
       </div>
 
-      {/* Role Filter Tabs + Summary Counts */}
+      {/* Role Filter Dropdown + Summary Counts */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div
-          className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-          role="tablist"
-          aria-label="กรองตามสิทธิ์การใช้งาน"
-        >
-          {ROLE_TABS.map((tab) => {
-            const active = roleFilter === tab.id;
-            const count =
-              tab.id === 'all'
-                ? users.length
-                : tab.id === UserRole.ADMIN
-                  ? adminCount
-                  : userCount;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => setRoleFilter(tab.id)}
-                className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 ${
-                  active
-                    ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
-                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                    active ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
-                  }`}
-                >
-                  {count}
-                </span>
-              </button>
-            );
-          })}
+        <div className="w-full sm:w-64">
+          <label htmlFor="admin-users-role-filter" className="sr-only">
+            กรองตามสิทธิ์การใช้งาน
+          </label>
+          <select
+            id="admin-users-role-filter"
+            aria-label="กรองตามสิทธิ์การใช้งาน"
+            value={roleFilter}
+            onChange={(e) => setRoleFilter(e.target.value as UserRole | 'all')}
+            className="w-full h-10 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+          >
+            {ROLE_TABS.map((tab) => {
+              const count =
+                tab.id === 'all'
+                  ? users.length
+                  : tab.id === UserRole.ADMIN
+                    ? adminCount
+                    : userCount;
+              return (
+                <option key={tab.id} value={tab.id}>
+                  {tab.label} ({count})
+                </option>
+              );
+            })}
+          </select>
         </div>
 
         <span className="text-xs text-slate-500 tabular-nums">

@@ -467,15 +467,27 @@ export async function fetchUserProfile(
   return null;
 }
 
+export function isIncompleteUserProfile(
+  profile: Pick<UserAccount, 'department' | 'phone'>
+): boolean {
+  const dept = (profile.department ?? '').trim();
+  const phone = (profile.phone ?? '').trim();
+  const invalidDept =
+    !dept ||
+    dept === '-' ||
+    dept === 'รอระบุหน่วยงาน' ||
+    dept === 'ไม่ระบุหน่วยงาน';
+  const invalidPhone =
+    !phone || phone === '-' || phone.replace(/\D/g, '').length < 3;
+  return invalidDept || invalidPhone;
+}
+
 export async function ensureUserProfileFromAuth(
   authUser: User
 ): Promise<UserAccount | null> {
   const existing = await fetchUserProfile(authUser.id, authUser.email);
   if (existing) {
-    if (
-      isGoogleAuthUser(authUser) &&
-      (!existing.department.trim() || !existing.phone.trim())
-    ) {
+    if (isGoogleAuthUser(authUser) && isIncompleteUserProfile(existing)) {
       return null;
     }
     return existing;

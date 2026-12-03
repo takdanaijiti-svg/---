@@ -1,5 +1,17 @@
 import React, { useState } from 'react';
-import { Calendar, Clock, LogOut, Mail, MapPin, Phone, Plus, ShieldCheck, User, X } from 'lucide-react';
+import {
+  Calendar,
+  Clock,
+  LogOut,
+  Mail,
+  MapPin,
+  Phone,
+  Plus,
+  Settings,
+  ShieldCheck,
+  User,
+  X,
+} from 'lucide-react';
 import { BorrowRecord, BorrowStatus, UserAccount, UserRole } from '../types/equipment';
 import { computeUserStats, formatThaiDate, isOverdue } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
@@ -14,6 +26,7 @@ interface UserHomeViewProps {
   onRequestReturn: (record: BorrowRecord) => void;
   onCancelRequest: (recordId: string) => void;
   onSwitchToAdmin: () => void;
+  onOpenProfileSettings: () => void;
   onLogout: () => void;
 }
 
@@ -26,6 +39,7 @@ export function UserHomeView({
   onRequestReturn,
   onCancelRequest,
   onSwitchToAdmin,
+  onOpenProfileSettings,
   onLogout,
 }: UserHomeViewProps) {
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
@@ -38,9 +52,12 @@ export function UserHomeView({
       r.status === BorrowStatus.RETURN_PENDING
   );
   const stats = computeUserStats(records, user.id);
+  const overdueCount = currentRecords.filter((r) =>
+    isOverdue(r.dueDate, r.status, todayIso)
+  ).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 md:py-8 space-y-6 lg:space-y-8">
+    <div className="space-y-6 lg:space-y-8">
       {/* Greeting Header */}
       <div className="flex items-start justify-between gap-4">
         <div className="space-y-1.5">
@@ -53,7 +70,7 @@ export function UserHomeView({
           </div>
         </div>
 
-        {/* Mobile Profile Button (Desktop uses Top Navbar menu) */}
+        {/* Mobile Profile Button (Desktop uses Left Sidebar footer) */}
         <button
           type="button"
           onClick={() => setProfileSheetOpen(true)}
@@ -64,13 +81,13 @@ export function UserHomeView({
         </button>
       </div>
 
-      {/* Overview Hero Section: 1-col on mobile, responsive split + stats on desktop */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-stretch">
-        <div className="lg:col-span-7 bg-[#EFFAF7] border border-[#C6EAE1] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
+      {/* Overview Hero Section with Clear Visual Hierarchy */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-stretch">
+        <div className="lg:col-span-6 bg-[#EFFAF7] border border-[#C6EAE1] rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-5">
           <div className="space-y-1.5">
             <p className="text-xs font-semibold text-[#0D7A6E]">ภาพรวมการยืมของคุณ</p>
             <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 tabular-nums">
-              กำลังยืมอยู่: {stats.activeCount} รายการ
+              กำลังยืมอยู่ {stats.activeCount} รายการ
             </h2>
             <p className="text-xs sm:text-sm text-slate-600">
               {stats.pendingCount > 0
@@ -82,41 +99,67 @@ export function UserHomeView({
             <button
               type="button"
               onClick={onGoBorrow}
-              className="w-full sm:w-auto sm:min-w-[240px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+              className="w-full sm:w-auto sm:min-w-[240px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shadow-xs"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              ขอยืมอุปกรณ์เพิ่ม
+              ทำรายการยืมอุปกรณ์
             </button>
           </div>
         </div>
 
-        {/* Desktop Summary KPI Strip */}
-        <div className="hidden lg:grid lg:col-span-5 grid-cols-3 gap-4">
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
-            <span className="text-xs font-medium text-slate-500">กำลังยืมอยู่</span>
-            <div className="text-3xl font-bold text-[#0D7A6E] tabular-nums mt-2">
-              {stats.activeCount}
+        {/* Semantic Color-Grouped Status Summary Cards (Mobile & Desktop) */}
+        <div className="lg:col-span-6 grid grid-cols-3 gap-3 sm:gap-4">
+          <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+            <span className="text-xs font-semibold text-amber-800">กำลังยืม / รออนุมัติ</span>
+            <div className="text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums mt-2">
+              {stats.activeCount + stats.pendingCount}
             </div>
-            <span className="text-xs text-slate-400 mt-1">รายการใช้งาน</span>
+            <span className="text-[11px] sm:text-xs text-amber-800/80 mt-1 tabular-nums">
+              ยืม {stats.activeCount} · รอ {stats.pendingCount}
+            </span>
           </div>
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
-            <span className="text-xs font-medium text-slate-500">รออนุมัติ</span>
-            <div className="text-3xl font-bold text-slate-900 tabular-nums mt-2">
-              {stats.pendingCount}
-            </div>
-            <span className="text-xs text-slate-400 mt-1">คำขอใหม่</span>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between">
-            <span className="text-xs font-medium text-slate-500">คืนแล้วทั้งหมด</span>
-            <div className="text-3xl font-bold text-slate-900 tabular-nums mt-2">
+
+          <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between">
+            <span className="text-xs font-semibold text-emerald-800">คืนแล้ว (สำเร็จ)</span>
+            <div className="text-2xl sm:text-3xl font-bold text-emerald-700 tabular-nums mt-2">
               {stats.returnedCount}
             </div>
-            <span className="text-xs text-slate-400 mt-1">ประวัติย้อนหลัง</span>
+            <span className="text-[11px] sm:text-xs text-emerald-700/80 mt-1">ประวัติสำเร็จ</span>
+          </div>
+
+          <div
+            className={`border rounded-2xl p-4 sm:p-5 flex flex-col justify-between ${
+              overdueCount > 0
+                ? 'bg-rose-50/70 border-rose-200'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <span
+              className={`text-xs font-semibold ${
+                overdueCount > 0 ? 'text-rose-800' : 'text-slate-500'
+              }`}
+            >
+              เกินกำหนดคืน
+            </span>
+            <div
+              className={`text-2xl sm:text-3xl font-bold tabular-nums mt-2 ${
+                overdueCount > 0 ? 'text-rose-700' : 'text-slate-900'
+              }`}
+            >
+              {overdueCount}
+            </div>
+            <span
+              className={`text-[11px] sm:text-xs mt-1 ${
+                overdueCount > 0 ? 'text-rose-700/80' : 'text-slate-400'
+              }`}
+            >
+              {overdueCount > 0 ? 'โปรดส่งคืนด่วน' : 'ไม่มีค้างส่ง'}
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Active Borrowed & Pending Equipment Grid (1-col mobile, 2-3 col grid on desktop) */}
+      {/* Active Borrowed & Pending Equipment Grid */}
       <section aria-labelledby="active-equipment-heading" className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 id="active-equipment-heading" className="text-base sm:text-lg font-bold text-slate-900">
@@ -142,7 +185,7 @@ export function UserHomeView({
               onClick={onGoBorrow}
               className="inline-flex items-center justify-center h-10 px-5 rounded-xl bg-[#0D7A6E] text-white text-xs font-semibold hover:bg-[#0A6359]"
             >
-              เลือกยืมอุปกรณ์
+              ทำรายการยืมอุปกรณ์
             </button>
           </div>
         ) : (
@@ -161,11 +204,13 @@ export function UserHomeView({
                 <article
                   key={rec.id}
                   className={`border rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 transition-colors ${
-                    isReturnPending
-                      ? 'bg-indigo-50/40 border-indigo-200'
-                      : isPending
-                        ? 'bg-sky-50/35 border-sky-200'
-                        : 'bg-white border-slate-200 hover:border-slate-300'
+                    overdue
+                      ? 'bg-rose-50/40 border-rose-200'
+                      : isReturnPending
+                        ? 'bg-indigo-50/40 border-indigo-200'
+                        : isPending
+                          ? 'bg-amber-50/35 border-amber-200'
+                          : 'bg-white border-slate-200 hover:border-slate-300'
                   }`}
                 >
                   <div className="flex items-start justify-between gap-3">
@@ -224,14 +269,18 @@ export function UserHomeView({
                   )}
 
                   {isPending && (
-                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-sky-100 text-xs text-slate-600">
+                    <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-white border border-amber-100 text-xs text-slate-600">
                       <span className="truncate">{rec.usageLocation}</span>
                       <BorrowStatusLabel status={rec.status} />
                     </div>
                   )}
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
-                    <span className="inline-flex items-center gap-1.5 tabular-nums">
+                    <span
+                      className={`inline-flex items-center gap-1.5 tabular-nums ${
+                        overdue ? 'text-rose-700 font-semibold' : ''
+                      }`}
+                    >
                       <Calendar className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
                       {isPending
                         ? `ยืม ${formatThaiDate(rec.borrowDate)} · คืน ${formatThaiDate(rec.dueDate)}`
@@ -250,7 +299,7 @@ export function UserHomeView({
         </p>
       </section>
 
-      {/* Desktop Recent History Table for full-screen readability */}
+      {/* Desktop Recent History Table */}
       <section className="hidden md:block space-y-3 pt-2" aria-labelledby="recent-history-heading">
         <div className="flex items-center justify-between">
           <h2 id="recent-history-heading" className="text-lg font-bold text-slate-900">
@@ -266,48 +315,54 @@ export function UserHomeView({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                  <th className="py-3 px-4">รหัสคำขอ</th>
-                  <th className="py-3 px-4">อุปกรณ์</th>
-                  <th className="py-3 px-4">สถานที่ใช้งาน</th>
-                  <th className="py-3 px-4">วันที่ยืม</th>
-                  <th className="py-3 px-4">กำหนดคืน</th>
-                  <th className="py-3 px-4">สถานะ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-sm">
-                {userRecords.slice(0, 5).map((rec) => (
-                  <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
-                    <td className="py-3 px-4 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                      {rec.requestCode}
-                    </td>
-                    <td className="py-3 px-4">
-                      <div className="font-medium text-slate-900">{rec.equipmentName}</div>
-                      <div className="text-xs text-slate-400 tabular-nums">
-                        รหัส {rec.equipmentCode}
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600">{rec.usageLocation}</td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                      {formatThaiDate(rec.borrowDate)}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                      {formatThaiDate(rec.dueDate)}
-                    </td>
-                    <td className="py-3 px-4">
-                      <BorrowStatusLabel
-                        status={rec.status}
-                        overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
-                      />
-                    </td>
+          {userRecords.length === 0 ? (
+            <div className="p-8 text-center text-sm text-slate-500">
+              ยังไม่มีประวัติการทำรายการยืม-คืน
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
+                    <th className="py-3 px-4">รหัสคำขอ</th>
+                    <th className="py-3 px-4">อุปกรณ์</th>
+                    <th className="py-3 px-4">สถานที่ใช้งาน</th>
+                    <th className="py-3 px-4">วันที่ยืม</th>
+                    <th className="py-3 px-4">กำหนดคืน</th>
+                    <th className="py-3 px-4">สถานะ</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-slate-100 text-sm">
+                  {userRecords.slice(0, 5).map((rec) => (
+                    <tr key={rec.id} className="hover:bg-slate-50/60 transition-colors">
+                      <td className="py-3 px-4 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        {rec.requestCode}
+                      </td>
+                      <td className="py-3 px-4">
+                        <div className="font-medium text-slate-900">{rec.equipmentName}</div>
+                        <div className="text-xs text-slate-400 tabular-nums">
+                          รหัส {rec.equipmentCode}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600">{rec.usageLocation}</td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        {formatThaiDate(rec.borrowDate)}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                        {formatThaiDate(rec.dueDate)}
+                      </td>
+                      <td className="py-3 px-4">
+                        <BorrowStatusLabel
+                          status={rec.status}
+                          overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </section>
 
@@ -322,7 +377,7 @@ export function UserHomeView({
         >
           <aside
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-80 max-w-[85vw] h-full border-l border-slate-200 shadow-2xl flex flex-col justify-between p-5 animate-in slide-in-from-right duration-200"
+            className="bg-white w-80 max-w-[85vw] h-full border-l border-slate-200 shadow-2xl flex flex-col justify-between p-5"
           >
             <div className="space-y-5">
               <div className="flex items-center justify-between pb-3 border-b border-slate-100">
@@ -384,6 +439,18 @@ export function UserHomeView({
             </div>
 
             <div className="space-y-2.5 pt-4 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileSheetOpen(false);
+                  onOpenProfileSettings();
+                }}
+                className="w-full h-11 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 flex items-center gap-2.5 text-sm font-medium text-slate-700 transition-colors"
+              >
+                <Settings className="w-4 h-4 text-slate-500" />
+                ตั้งค่าโปรไฟล์ / หน่วยงาน
+              </button>
+
               {user.role === UserRole.ADMIN && (
                 <button
                   type="button"

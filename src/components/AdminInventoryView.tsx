@@ -202,9 +202,36 @@ export function AdminInventoryView({
         </div>
       </div>
 
-      {/* Category Filter Tabs (100% from public.categories ordered by id) */}
+      {/* Mobile Category Filter Dropdown (< md) */}
+      <div className="md:hidden">
+        <label
+          htmlFor="admin-inventory-category"
+          className="block text-xs font-semibold text-slate-700 mb-1.5"
+        >
+          หมวดหมู่อุปกรณ์
+        </label>
+        <select
+          id="admin-inventory-category"
+          aria-label="กรองตามหมวดหมู่"
+          value={selectedCategoryId}
+          onChange={(e) => setSelectedCategoryId(e.target.value)}
+          className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+        >
+          <option value="all">ทั้งหมด ({equipment.length})</option>
+          {categories.map((cat) => {
+            const count = filterEquipment(equipment, '', String(cat.id), false, categories).length;
+            return (
+              <option key={cat.id} value={String(cat.id)}>
+                {cat.name} ({count})
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      {/* Desktop Category Filter Tabs (md+) */}
       <div
-        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+        className="hidden md:flex items-center flex-wrap gap-2 pb-1"
         role="tablist"
         aria-label="กรองตามหมวดหมู่"
       >

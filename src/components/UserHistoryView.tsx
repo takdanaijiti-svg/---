@@ -29,7 +29,7 @@ export function UserHistoryView({ user, records }: UserHistoryViewProps) {
   const filtered = filterRecords(completedRecords, query, statusFilter);
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 md:py-8 space-y-5">
+    <div className="space-y-5">
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">

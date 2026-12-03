@@ -82,56 +82,40 @@ export function AdminRequestsView({
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div
-        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-        role="tablist"
-        aria-label="กรองคำขอตามสถานะ"
-      >
-        {FILTER_TABS.map((tab) => {
-          const active = statusFilter === tab.id;
-          const badgeCount =
-            tab.id === BorrowStatus.RETURN_PENDING
-              ? returnPendingCount
-              : tab.id === BorrowStatus.PENDING
-                ? pendingBorrowCount
-                : 0;
-          const isReturnBadge = tab.id === BorrowStatus.RETURN_PENDING && badgeCount > 0;
-          const isPendingBadge = tab.id === BorrowStatus.PENDING && badgeCount > 0;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border inline-flex items-center gap-1.5 ${
-                active
-                  ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
-                  : isReturnBadge
-                    ? 'bg-indigo-50 text-indigo-700 border-indigo-200 hover:bg-indigo-100/70'
-                    : isPendingBadge
-                      ? 'bg-sky-50 text-sky-700 border-sky-200 hover:bg-sky-100/70'
-                      : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              <span>{tab.label}</span>
-              {badgeCount > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${
-                    active
-                      ? 'bg-white/20 text-white'
-                      : isReturnBadge
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-sky-600 text-white'
-                  }`}
-                >
-                  {badgeCount}
-                </span>
-              )}
-            </button>
-          );
-        })}
+      {/* Status Filter Dropdown + Summary Count */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="w-full sm:w-64">
+          <label htmlFor="admin-requests-status-filter" className="sr-only">
+            กรองคำขอตามสถานะ
+          </label>
+          <select
+            id="admin-requests-status-filter"
+            aria-label="กรองคำขอตามสถานะ"
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as BorrowStatus | 'all')}
+            className="w-full h-10 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+          >
+            {FILTER_TABS.map((tab) => {
+              const count =
+                tab.id === 'all'
+                  ? records.length
+                  : tab.id === BorrowStatus.RETURN_PENDING
+                    ? returnPendingCount
+                    : tab.id === BorrowStatus.PENDING
+                      ? pendingBorrowCount
+                      : records.filter((r) => r.status === tab.id).length;
+              return (
+                <option key={tab.id} value={tab.id}>
+                  {tab.label} ({count})
+                </option>
+              );
+            })}
+          </select>
+        </div>
+
+        <span className="text-xs text-slate-500 tabular-nums">
+          แสดง {filtered.length} จาก {records.length} รายการ
+        </span>
       </div>
 
       {/* Mobile Cards */}

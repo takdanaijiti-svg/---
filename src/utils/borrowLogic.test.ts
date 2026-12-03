@@ -12,8 +12,10 @@ import {
   approveBorrowRecord,
   cancelBorrowRecord,
   computeAdminStats,
+  computeDashboardAnalytics,
   computeUserStats,
   createBorrowSubmission,
+  evaluatePasswordStrength,
   filterEquipment,
   filterRecords,
   filterUsers,
@@ -22,6 +24,7 @@ import {
   recordsToCsv,
   rejectBorrowRecord,
   requestReturnRecord,
+  resolveDepartmentValue,
   returnEquipmentRecord,
   updateUserRole,
   validateBorrowForm,
@@ -63,11 +66,33 @@ test('validateRegisterInput validates required registration fields', () => {
   assert.ok(invalid.errors.department);
   assert.ok(invalid.errors.phone);
 
-  const valid = validateRegisterInput({
+  const weakPass = validateRegisterInput({
     name: 'สมหญิง รักดี',
     email: 'somying@hospital.go.th',
     password: 'password123',
     department: 'งานประชาสัมพันธ์',
+    phone: '1234',
+  });
+  assert.equal(weakPass.valid, false);
+  assert.ok(weakPass.errors.password);
+
+  const missingCustomDept = validateRegisterInput({
+    name: 'สมหญิง รักดี',
+    email: 'somying@hospital.go.th',
+    password: 'Password123',
+    department: 'อื่นๆ (โปรดระบุ)',
+    customDepartment: '   ',
+    phone: '1234',
+  });
+  assert.equal(missingCustomDept.valid, false);
+  assert.ok(missingCustomDept.errors.department);
+
+  const valid = validateRegisterInput({
+    name: 'สมหญิง รักดี',
+    email: 'somying@hospital.go.th',
+    password: 'Password123',
+    department: 'อื่นๆ (โปรดระบุ)',
+    customDepartment: 'คลินิกพิเศษเฉพาะทาง',
     phone: '1234',
   });
   assert.equal(valid.valid, true);
@@ -364,3 +389,58 @@ test('updateUserRole promotes/demotes users while preventing self-demotion and l
     UserRole.USER
   );
 });
+
+test('evaluatePasswordStrength checks length >= 8, uppercase, lowercase, and digit', () => {
+  assert.equal(evaluatePasswordStrength('').isValid, false);
+  assert.equal(evaluatePasswordStrength('abc12345').isValid, false);
+  assert.equal(evaluatePasswordStrength('ABC12345').isValid, false);
+  assert.equal(evaluatePasswordStrength('Abcdefgh').isValid, false);
+  assert.equal(evaluatePasswordStrength('Ab1').isValid, false);
+
+  const strong = evaluatePasswordStrength('Hospital2026');
+  assert.equal(strong.isValid, true);
+  assert.equal(strong.score, 4);
+  assert.equal(strong.level, 'strong');
+});
+
+test('resolveDepartmentValue returns custom department when other option is chosen', () => {
+  assert.equal(
+    resolveDepartmentValue('กลุ่มงานประชาสัมพันธ์', 'ไม่ใช้'),
+    'กลุ่มงานประชาสัมพันธ์'
+  );
+  assert.equal(
+    resolveDepartmentValue('อื่นๆ (โปรดระบุ)', ' หน่วยเวชภัณฑ์ปลอดเชื้อ '),
+    'หน่วยเวชภัณฑ์ปลอดเชื้อ'
+  );
+  assert.equal(resolveDepartmentValue('อื่นๆ (โปรดระบุ)', '   '), '');
+});
+
+test('computeDashboardAnalytics computes status proportions, top 5 borrowed, and due alerts', () => {
+  const analytics = computeDashboardAnalytics(
+    INITIAL_STATE.equipment,
+    INITIAL_STATE.records,
+    '2026-12-03',
+    2
+  );
+  assert.equal(analytics.statusBreakdown.total, 9);
+  assert.equal(analytics.statusBreakdown.available.count, 6);
+  assert.equal(analytics.statusBreakdown.borrowed.count, 2);
+  assert.equal(analytics.statusBreakdown.unavailable.count, 1);
+  assert.equal(analytics.topBorrowed.length, 5);
+  assert.ok(
+    (analytics.topBorrowed[0].borrowCount ?? 0) >=
+      (analytics.topBorrowed[1].borrowCount ?? 0)
+  );
+  assert.ok(analytics.dueAlerts.length >= 1);
+  assert.equal(analytics.dueAlerts[0].severity, 'due_soon');
+
+  const overdueAnalytics = computeDashboardAnalytics(
+    INITIAL_STATE.equipment,
+    INITIAL_STATE.records,
+    '2026-12-05',
+    2
+  );
+  assert.equal(overdueAnalytics.dueAlerts[0].severity, 'overdue');
+  assert.equal(overdueAnalytics.dueAlerts[1].severity, 'due_soon');
+});
+

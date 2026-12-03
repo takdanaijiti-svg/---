@@ -9,6 +9,7 @@ import { AdminRequestsView } from './components/AdminRequestsView';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AuthView } from './components/AuthView';
 import { BorrowCatalogView } from './components/BorrowCatalogView';
+import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { ReturnModal } from './components/ReturnModal';
 import { UserHistoryView } from './components/UserHistoryView';
 import { UserHomeView } from './components/UserHomeView';
@@ -26,6 +27,7 @@ import {
   fetchBorrowRecords,
   fetchCategories,
   fetchEquipment,
+  isIncompleteUserProfile,
   rejectBorrowRecordInDb,
   requestReturnRecordInDb,
   signOutSupabase,
@@ -77,6 +79,7 @@ export default function App() {
     record: BorrowRecord;
     mode: 'user-request' | 'admin-confirm';
   } | null>(null);
+  const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const authFlowActiveRef = useRef<boolean>(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -233,6 +236,16 @@ export default function App() {
 
   const handleAuthSuccess = async (profileFromAuth?: UserAccount | null) => {
     if (profileFromAuth) {
+      if (isIncompleteUserProfile(profileFromAuth)) {
+        currentUserIdRef.current = null;
+        setCurrentUser(null);
+        setPendingGoogleAuth({
+          id: profileFromAuth.id,
+          email: profileFromAuth.email,
+          defaultName: profileFromAuth.name,
+        });
+        return;
+      }
       currentUserIdRef.current = profileFromAuth.id;
       setPendingGoogleAuth(null);
       setCurrentUser(profileFromAuth);
@@ -265,6 +278,24 @@ export default function App() {
     setUserTab('home');
     await loadAppData(profile);
     showToast(`บันทึกข้อมูลเรียบร้อย ยินดีต้อนรับ, คุณ${profile.name}`);
+  };
+
+  const handleUpdateOwnProfile = async (payload: {
+    name: string;
+    department: string;
+    phone: string;
+  }) => {
+    if (!currentUser) return;
+    const updated = await upsertOwnUserProfile({
+      id: currentUser.id,
+      email: currentUser.email,
+      name: payload.name,
+      department: payload.department,
+      phone: payload.phone,
+    });
+    setCurrentUser(updated);
+    setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+    showToast('บันทึกข้อมูลส่วนตัวเรียบร้อยแล้ว');
   };
 
   const handleLogout = async () => {
@@ -493,6 +524,7 @@ export default function App() {
           user={currentUser}
           pendingCount={pendingCount}
           onSwitchToUser={handleSwitchToUser}
+          onOpenProfileSettings={() => setProfileModalOpen(true)}
           onLogout={() => void handleLogout()}
         >
           {dataLoading && equipment.length === 0 ? (
@@ -550,60 +582,58 @@ export default function App() {
           )}
         </AdminLayout>
       ) : (
-        <>
-          <UserNavbar
-            activeTab={userTab}
-            onSelectTab={(tab) => {
-              setUserTab(tab);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            user={currentUser}
-            onSwitchToAdmin={handleSwitchToAdmin}
-            onLogout={() => void handleLogout()}
-          />
+        <UserNavbar
+          activeTab={userTab}
+          onSelectTab={(tab) => {
+            setUserTab(tab);
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          user={currentUser}
+          onSwitchToAdmin={handleSwitchToAdmin}
+          onOpenProfileSettings={() => setProfileModalOpen(true)}
+          onLogout={() => void handleLogout()}
+        >
+          {dataLoading && equipment.length === 0 && records.length === 0 ? (
+            <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
+              <Loader2 className="w-6 h-6 animate-spin text-[#0D7A6E]" aria-hidden="true" />
+              <span className="text-sm">กำลังโหลดข้อมูลจากฐานข้อมูล...</span>
+            </div>
+          ) : (
+            <>
+              {userTab === 'home' && (
+                <UserHomeView
+                  user={currentUser}
+                  records={records}
+                  todayIso={todayIso}
+                  onGoBorrow={() => setUserTab('borrow')}
+                  onGoHistory={() => setUserTab('history')}
+                  onRequestReturn={(rec) =>
+                    setReturnModalState({ record: rec, mode: 'user-request' })
+                  }
+                  onCancelRequest={(id) => void handleCancelRequest(id)}
+                  onSwitchToAdmin={handleSwitchToAdmin}
+                  onOpenProfileSettings={() => setProfileModalOpen(true)}
+                  onLogout={() => void handleLogout()}
+                />
+              )}
 
-          <main>
-            {dataLoading && equipment.length === 0 && records.length === 0 ? (
-              <div className="max-w-7xl mx-auto px-4 sm:px-6 py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
-                <Loader2 className="w-6 h-6 animate-spin text-[#0D7A6E]" aria-hidden="true" />
-                <span className="text-sm">กำลังโหลดข้อมูลจากฐานข้อมูล...</span>
-              </div>
-            ) : (
-              <>
-                {userTab === 'home' && (
-                  <UserHomeView
-                    user={currentUser}
-                    records={records}
-                    todayIso={todayIso}
-                    onGoBorrow={() => setUserTab('borrow')}
-                    onGoHistory={() => setUserTab('history')}
-                    onRequestReturn={(rec) =>
-                      setReturnModalState({ record: rec, mode: 'user-request' })
-                    }
-                    onCancelRequest={(id) => void handleCancelRequest(id)}
-                    onSwitchToAdmin={handleSwitchToAdmin}
-                    onLogout={() => void handleLogout()}
-                  />
-                )}
+              {userTab === 'borrow' && (
+                <BorrowCatalogView
+                  user={currentUser}
+                  equipment={equipment}
+                  categories={categories}
+                  defaultBorrowDate={defaultBorrowDate}
+                  defaultDueDate={defaultDueDate}
+                  onSubmitBorrow={(payload) => void handleSubmitBorrow(payload)}
+                />
+              )}
 
-                {userTab === 'borrow' && (
-                  <BorrowCatalogView
-                    user={currentUser}
-                    equipment={equipment}
-                    categories={categories}
-                    defaultBorrowDate={defaultBorrowDate}
-                    defaultDueDate={defaultDueDate}
-                    onSubmitBorrow={(payload) => void handleSubmitBorrow(payload)}
-                  />
-                )}
-
-                {userTab === 'history' && (
-                  <UserHistoryView user={currentUser} records={records} />
-                )}
-              </>
-            )}
-          </main>
-        </>
+              {userTab === 'history' && (
+                <UserHistoryView user={currentUser} records={records} />
+              )}
+            </>
+          )}
+        </UserNavbar>
       )}
 
       {/* Return Modal */}
@@ -617,12 +647,20 @@ export default function App() {
         }
       />
 
+      {/* Profile Settings Modal */}
+      <ProfileSettingsModal
+        open={profileModalOpen}
+        user={currentUser}
+        onClose={() => setProfileModalOpen(false)}
+        onSave={handleUpdateOwnProfile}
+      />
+
       {/* Toast Notification */}
       {toastMessage && (
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 md:bottom-6 right-4 left-4 md:left-auto md:w-auto z-50 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg"
+          className="fixed bottom-24 md:bottom-6 right-4 left-4 md:left-auto md:w-auto z-50 flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-slate-900 text-white text-xs sm:text-sm font-medium shadow-lg"
         >
           <span className="flex items-center gap-2">
             <CheckCircle2 className="w-4 h-4 text-[#4ADE80] shrink-0" aria-hidden="true" />

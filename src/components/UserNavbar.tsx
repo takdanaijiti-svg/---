@@ -1,14 +1,25 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Box, ChevronDown, History, Home, LogOut, Plus, ShieldCheck, User } from 'lucide-react';
+import React from 'react';
+import {
+  Box,
+  History,
+  Home,
+  LogOut,
+  Plus,
+  Settings,
+  ShieldCheck,
+} from 'lucide-react';
 import { UserAccount, UserRole, UserTab } from '../types/equipment';
+import { MobileBottomDock } from './MobileBottomDock';
 
 interface UserNavbarProps {
   activeTab: UserTab;
   onSelectTab: (tab: UserTab) => void;
   user: UserAccount;
   onSwitchToAdmin: () => void;
+  onOpenProfileSettings: () => void;
   onLogout: () => void;
   hideMobileBottomNav?: boolean;
+  children: React.ReactNode;
 }
 
 export function UserNavbar({
@@ -16,23 +27,18 @@ export function UserNavbar({
   onSelectTab,
   user,
   onSwitchToAdmin,
+  onOpenProfileSettings,
   onLogout,
   hideMobileBottomNav = false,
+  children,
 }: UserNavbarProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        setMenuOpen(false);
-      }
-    };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
-  }, []);
-
   const navItems: { id: Exclude<UserTab, 'confirm'>; label: string; icon: React.ReactNode }[] = [
+    { id: 'home', label: 'หน้าหลัก', icon: <Home className="w-5 h-5" /> },
+    { id: 'borrow', label: 'ยืมอุปกรณ์', icon: <Box className="w-5 h-5" /> },
+    { id: 'history', label: 'ประวัติการยืม-คืน', icon: <History className="w-5 h-5" /> },
+  ];
+
+  const mobileNavItems: { id: Exclude<UserTab, 'confirm'>; label: string; icon: React.ReactNode }[] = [
     { id: 'home', label: 'หน้าหลัก', icon: <Home className="w-5 h-5" /> },
     { id: 'borrow', label: 'ยืมอุปกรณ์', icon: <Box className="w-5 h-5" /> },
     { id: 'history', label: 'ประวัติ', icon: <History className="w-5 h-5" /> },
@@ -41,121 +47,48 @@ export function UserNavbar({
   const resolvedTab = activeTab === 'confirm' ? 'borrow' : activeTab;
 
   return (
-    <>
-      {/* Desktop Top Navbar (3-zone contract) */}
-      <header className="hidden md:block sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-6">
-          {/* Zone 1: Brand Title (single line) */}
-          <button
-            type="button"
-            onClick={() => onSelectTab('home')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0"
-          >
-            <span className="w-8 h-8 rounded-xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center">
-              <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
-            </span>
-            <span className="text-base font-bold tracking-tight text-slate-900">
-              โสตทัศนศึกษา · รพ.สมเด็จพระเจ้าตากสินมหาราช
-            </span>
-          </button>
-
-          {/* Zone 2: Concise single-line navigation links */}
-          <nav className="flex items-center gap-7" aria-label="เมนูหลักผู้ใช้งาน">
-            {navItems.map((item) => {
-              const isActive = resolvedTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => onSelectTab(item.id)}
-                  className={`relative py-5 text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-                    isActive
-                      ? 'text-[#0D7A6E] font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {item.label}
-                  {isActive && (
-                    <span
-                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#0D7A6E] rounded-full"
-                      aria-hidden="true"
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: Primary Account Action */}
-          <div className="relative shrink-0" ref={menuRef}>
+    <div className="min-h-screen bg-[#F8FAFC] flex flex-col md:flex-row">
+      {/* Desktop Left Sidebar (Modern SaaS Dashboard) */}
+      <aside
+        aria-label="แถบเมนูด้านข้างผู้ใช้งาน"
+        className="hidden md:flex md:flex-col md:justify-between w-64 shrink-0 bg-white border-r border-slate-200 h-screen sticky top-0"
+      >
+        <div className="flex flex-col min-h-0">
+          {/* Brand Header */}
+          <div className="px-5 py-5 border-b border-slate-100">
             <button
               type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-expanded={menuOpen}
-              aria-haspopup="menu"
-              className="flex items-center gap-2.5 h-10 pl-2 pr-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              onClick={() => onSelectTab('home')}
+              className="flex items-center gap-3 text-left w-full group"
             >
-              <span className="w-7 h-7 rounded-full bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center">
-                <User className="w-4 h-4" aria-hidden="true" />
+              <span className="w-9 h-9 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
+                <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
               </span>
-              <span className="text-sm font-medium text-slate-800 max-w-[140px] truncate">
-                {user.name}
-              </span>
-              <ChevronDown className="w-4 h-4 text-slate-400" aria-hidden="true" />
-            </button>
-
-            {menuOpen && (
-              <div
-                role="menu"
-                className="absolute right-0 mt-2 w-64 bg-white border border-slate-200 rounded-2xl shadow-lg p-2 space-y-1 z-50"
-              >
-                <div className="px-3 py-2.5 border-b border-slate-100 space-y-0.5">
-                  <div className="text-sm font-semibold text-slate-900">{user.name}</div>
-                  <div className="text-xs text-slate-500 truncate">{user.department}</div>
-                  <div className="text-xs text-slate-500 tabular-nums">
-                    เบอร์โทร (ภายใน): {user.phone}
-                  </div>
-                  <div className="text-xs text-slate-400 truncate">{user.email}</div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold tracking-tight text-slate-900 truncate">
+                  โสตทัศนศึกษา
                 </div>
-                {user.role === UserRole.ADMIN && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSwitchToAdmin();
-                    }}
-                    className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-slate-700 hover:bg-[#EFFAF7] hover:text-[#0D7A6E] transition-colors text-left"
-                  >
-                    <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                    สลับเป็นมุมมองผู้ดูแลระบบ (Admin)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onLogout();
-                  }}
-                  className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-medium text-rose-600 hover:bg-rose-50 transition-colors text-left"
-                >
-                  <LogOut className="w-4 h-4" aria-hidden="true" />
-                  ออกจากระบบ
-                </button>
+                <div className="text-[11px] text-slate-500 truncate">
+                  รพ.สมเด็จพระเจ้าตากสินมหาราช
+                </div>
               </div>
-            )}
+            </button>
           </div>
-        </div>
-      </header>
 
-      {/* Mobile Fixed Bottom Navigation Bar */}
-      {!hideMobileBottomNav && (
-        <nav
-          aria-label="แถบนำทางล่าง"
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
-        >
-          <div className="grid grid-cols-3 h-16 items-center">
+          {/* Primary Action Button */}
+          <div className="px-4 pt-4 pb-2">
+            <button
+              type="button"
+              onClick={() => onSelectTab('borrow')}
+              className="w-full h-10 px-3.5 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              ทำรายการยืมอุปกรณ์
+            </button>
+          </div>
+
+          {/* Vertical Navigation */}
+          <nav className="px-3 py-3 space-y-1" aria-label="เมนูหลักผู้ใช้งาน">
             {navItems.map((item) => {
               const isActive = resolvedTab === item.id;
               return (
@@ -164,24 +97,87 @@ export function UserNavbar({
                   type="button"
                   onClick={() => onSelectTab(item.id)}
                   aria-current={isActive ? 'page' : undefined}
-                  className={`flex flex-col items-center justify-center gap-1 min-h-[44px] transition-colors ${
-                    isActive ? 'text-[#0D7A6E]' : 'text-slate-500 hover:text-slate-800'
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm transition-colors text-left ${
+                    isActive
+                      ? 'bg-[#EFFAF7] text-[#0D7A6E] font-semibold'
+                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900 font-medium'
                   }`}
                 >
-                  <span
-                    className={`px-3 py-1 rounded-xl transition-colors ${
-                      isActive ? 'bg-[#E6F6F3]' : 'bg-transparent'
-                    }`}
-                  >
+                  <span className={isActive ? 'text-[#0D7A6E]' : 'text-slate-400'}>
                     {item.icon}
                   </span>
-                  <span className="text-[11px] font-medium leading-none">{item.label}</span>
+                  <span className="truncate">{item.label}</span>
                 </button>
               );
             })}
+          </nav>
+        </div>
+
+        {/* Bottom User Profile & Role Footer */}
+        <div className="p-4 border-t border-slate-200 bg-slate-50/50 space-y-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center font-bold text-sm shrink-0">
+              {user.name.charAt(0)}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="text-sm font-semibold text-slate-900 truncate">{user.name}</div>
+              <div className="text-[11px] font-medium text-[#0D7A6E] truncate">
+                {user.role === UserRole.ADMIN ? 'ผู้ดูแลระบบ (Admin)' : 'ผู้ใช้งานทั่วไป (User)'}
+              </div>
+              <div className="text-[11px] text-slate-500 truncate">{user.department}</div>
+            </div>
           </div>
-        </nav>
+
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={onOpenProfileSettings}
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-2 transition-colors"
+            >
+              <Settings className="w-3.5 h-3.5 text-slate-500 shrink-0" aria-hidden="true" />
+              <span className="truncate">ตั้งค่าโปรไฟล์ / หน่วยงาน</span>
+            </button>
+
+            {user.role === UserRole.ADMIN && (
+              <button
+                type="button"
+                onClick={onSwitchToAdmin}
+                className="w-full h-9 px-3 rounded-xl border border-[#C6EAE1] bg-[#EFFAF7] hover:bg-[#E1F5EF] text-xs font-semibold text-[#0D7A6E] inline-flex items-center gap-2 transition-colors"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">สลับเป็นโหมดผู้ดูแลระบบ</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onLogout}
+              className="w-full h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs font-medium text-slate-600 inline-flex items-center gap-2 transition-colors"
+            >
+              <LogOut className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              <span>ออกจากระบบ</span>
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Content Area */}
+      <main className="flex-1 min-w-0 pb-28 md:pb-10">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 pb-2 md:py-8">
+          {children}
+        </div>
+      </main>
+
+      {/* Mobile Floating Pill Bottom Navigation Dock for User */}
+      {!hideMobileBottomNav && (
+        <MobileBottomDock
+          name="user-mobile-dock"
+          ariaLabel="แถบนำทางล่าง"
+          activeId={resolvedTab}
+          onSelect={(id) => onSelectTab(id as UserTab)}
+          items={mobileNavItems}
+        />
       )}
-    </>
+    </div>
   );
 }
