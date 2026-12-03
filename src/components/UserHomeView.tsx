@@ -7,6 +7,8 @@ import {
   MapPin,
   Phone,
   Plus,
+  Printer,
+  RefreshCw,
   Settings,
   ShieldCheck,
   User,
@@ -28,6 +30,9 @@ interface UserHomeViewProps {
   onSwitchToAdmin: () => void;
   onOpenProfileSettings: () => void;
   onLogout: () => void;
+  onPrintSlip?: (record: BorrowRecord) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }
 
 export function UserHomeView({
@@ -41,6 +46,9 @@ export function UserHomeView({
   onSwitchToAdmin,
   onOpenProfileSettings,
   onLogout,
+  onPrintSlip,
+  onRefresh,
+  isRefreshing = false,
 }: UserHomeViewProps) {
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
 
@@ -70,15 +78,32 @@ export function UserHomeView({
           </div>
         </div>
 
-        {/* Mobile Profile Button (Desktop uses Left Sidebar footer) */}
-        <button
-          type="button"
-          onClick={() => setProfileSheetOpen(true)}
-          aria-label="เปิดข้อมูลบัญชีผู้ใช้"
-          className="md:hidden w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900 shrink-0"
-        >
-          <User className="w-5 h-5" />
-        </button>
+        {/* Mobile Quick Actions (Desktop uses Left Sidebar) */}
+        <div className="md:hidden flex items-center gap-2 shrink-0">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={isRefreshing}
+              aria-label="รีเฟรชข้อมูลล่าสุด"
+              title="รีเฟรชข้อมูลล่าสุด"
+              className="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:text-[#0D7A6E] disabled:opacity-60 transition-colors"
+            >
+              <RefreshCw
+                className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-[#0D7A6E]' : ''}`}
+                aria-hidden="true"
+              />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setProfileSheetOpen(true)}
+            aria-label="เปิดข้อมูลบัญชีผู้ใช้"
+            className="w-11 h-11 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600 hover:text-slate-900"
+          >
+            <User className="w-5 h-5" />
+          </button>
+        </div>
       </div>
 
       {/* Overview Hero Section with Clear Visual Hierarchy */}
@@ -277,16 +302,31 @@ export function UserHomeView({
 
                   <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2 text-xs text-slate-500">
                     <span
-                      className={`inline-flex items-center gap-1.5 tabular-nums ${
+                      className={`inline-flex items-center gap-1.5 tabular-nums min-w-0 truncate ${
                         overdue ? 'text-rose-700 font-semibold' : ''
                       }`}
                     >
-                      <Calendar className="w-3.5 h-3.5 text-slate-400" aria-hidden="true" />
-                      {isPending
-                        ? `ยืม ${formatThaiDate(rec.borrowDate)} · คืน ${formatThaiDate(rec.dueDate)}`
-                        : `กำหนดคืน ${formatThaiDate(rec.dueDate)}`}
+                      <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {isPending
+                          ? `ยืม ${formatThaiDate(rec.borrowDate)} · คืน ${formatThaiDate(rec.dueDate)}`
+                          : `กำหนดคืน ${formatThaiDate(rec.dueDate)}`}
+                      </span>
                     </span>
-                    {overdue && <BorrowStatusLabel status={rec.status} overdue />}
+                    <div className="flex items-center gap-2 shrink-0">
+                      {overdue && <BorrowStatusLabel status={rec.status} overdue />}
+                      {onPrintSlip && (
+                        <button
+                          type="button"
+                          onClick={() => onPrintSlip(rec)}
+                          aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:text-[#0D7A6E] text-[11px] font-semibold text-slate-600 transition-colors"
+                        >
+                          <Printer className="w-3 h-3" aria-hidden="true" />
+                          พิมพ์ใบยืม
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </article>
               );
@@ -330,6 +370,7 @@ export function UserHomeView({
                     <th className="py-3 px-4">วันที่ยืม</th>
                     <th className="py-3 px-4">กำหนดคืน</th>
                     <th className="py-3 px-4">สถานะ</th>
+                    {onPrintSlip && <th className="py-3 px-4 text-right whitespace-nowrap">ใบยืม</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
@@ -357,6 +398,19 @@ export function UserHomeView({
                           overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
                         />
                       </td>
+                      {onPrintSlip && (
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => onPrintSlip(rec)}
+                            aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                            className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-xs font-medium text-slate-600 inline-flex items-center gap-1.5 transition-colors"
+                          >
+                            <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            พิมพ์
+                          </button>
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>

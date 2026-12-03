@@ -9,6 +9,7 @@ import { AdminRequestsView } from './components/AdminRequestsView';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AuthView } from './components/AuthView';
 import { BorrowCatalogView } from './components/BorrowCatalogView';
+import { PrintSlipModal } from './components/PrintSlipModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
 import { ReturnModal } from './components/ReturnModal';
 import { UserHistoryView } from './components/UserHistoryView';
@@ -79,7 +80,9 @@ export default function App() {
     record: BorrowRecord;
     mode: 'user-request' | 'admin-confirm';
   } | null>(null);
+  const [printSlipRecord, setPrintSlipRecord] = useState<BorrowRecord | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const authFlowActiveRef = useRef<boolean>(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -99,8 +102,13 @@ export default function App() {
   }, []);
 
   const loadAppData = useCallback(
-    async (profile: UserAccount) => {
-      setDataLoading(true);
+    async (profile: UserAccount, options?: { silent?: boolean }) => {
+      const silent = options?.silent ?? false;
+      if (silent) {
+        setRefreshing(true);
+      } else {
+        setDataLoading(true);
+      }
       const errors: string[] = [];
 
       const categoriesTask = fetchCategories()
@@ -147,13 +155,59 @@ export default function App() {
         usersTask,
       ]);
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && !silent) {
         showToast(errors[0]);
       }
-      setDataLoading(false);
+      if (silent) {
+        setRefreshing(false);
+      } else {
+        setDataLoading(false);
+      }
     },
     [showToast]
   );
+
+  // Real-time background synchronization via Supabase Realtime
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client || !currentUser) return;
+    let timerId: number | undefined;
+    const scheduleRefresh = () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+      timerId = window.setTimeout(() => {
+        void loadAppData(currentUser, { silent: true });
+      }, 450);
+    };
+
+    const channel = client
+      .channel(`av-sync-${currentUser.id}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'equipment' },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'borrow_records' },
+        scheduleRefresh
+      )
+      .subscribe();
+
+    return () => {
+      if (timerId !== undefined) {
+        window.clearTimeout(timerId);
+      }
+      void client.removeChannel(channel);
+    };
+  }, [currentUser, loadAppData]);
+
+  const handleManualRefresh = useCallback(async () => {
+    if (!currentUser || refreshing) return;
+    await loadAppData(currentUser, { silent: true });
+    showToast('อัปเดตข้อมูลล่าสุดเรียบร้อยแล้ว');
+  }, [currentUser, loadAppData, refreshing, showToast]);
 
   const syncAuthUser = useCallback(
     async (authUser: User | null) => {
@@ -525,6 +579,8 @@ export default function App() {
           pendingCount={pendingCount}
           onSwitchToUser={handleSwitchToUser}
           onOpenProfileSettings={() => setProfileModalOpen(true)}
+          onRefresh={() => void handleManualRefresh()}
+          isRefreshing={refreshing}
           onLogout={() => void handleLogout()}
         >
           {dataLoading && equipment.length === 0 ? (
@@ -557,6 +613,7 @@ export default function App() {
                   onRequestReturn={(rec) =>
                     setReturnModalState({ record: rec, mode: 'admin-confirm' })
                   }
+                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
                 />
               )}
               {adminTab === 'inventory' && (
@@ -569,7 +626,11 @@ export default function App() {
                 />
               )}
               {adminTab === 'history' && (
-                <AdminHistoryView records={records} todayIso={todayIso} />
+                <AdminHistoryView
+                  records={records}
+                  todayIso={todayIso}
+                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                />
               )}
               {adminTab === 'users' && (
                 <AdminUsersView
@@ -591,6 +652,8 @@ export default function App() {
           user={currentUser}
           onSwitchToAdmin={handleSwitchToAdmin}
           onOpenProfileSettings={() => setProfileModalOpen(true)}
+          onRefresh={() => void handleManualRefresh()}
+          isRefreshing={refreshing}
           onLogout={() => void handleLogout()}
         >
           {dataLoading && equipment.length === 0 && records.length === 0 ? (
@@ -611,8 +674,11 @@ export default function App() {
                     setReturnModalState({ record: rec, mode: 'user-request' })
                   }
                   onCancelRequest={(id) => void handleCancelRequest(id)}
+                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
                   onSwitchToAdmin={handleSwitchToAdmin}
                   onOpenProfileSettings={() => setProfileModalOpen(true)}
+                  onRefresh={() => void handleManualRefresh()}
+                  isRefreshing={refreshing}
                   onLogout={() => void handleLogout()}
                 />
               )}
@@ -629,7 +695,11 @@ export default function App() {
               )}
 
               {userTab === 'history' && (
-                <UserHistoryView user={currentUser} records={records} />
+                <UserHistoryView
+                  user={currentUser}
+                  records={records}
+                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                />
               )}
             </>
           )}
@@ -645,6 +715,13 @@ export default function App() {
         onAdminConfirmReturn={(id, cond, note) =>
           void handleAdminConfirmReturn(id, cond, note)
         }
+      />
+
+      {/* Print Borrow-Return Slip Modal */}
+      <PrintSlipModal
+        record={printSlipRecord}
+        todayIso={todayIso}
+        onClose={() => setPrintSlipRecord(null)}
       />
 
       {/* Profile Settings Modal */}

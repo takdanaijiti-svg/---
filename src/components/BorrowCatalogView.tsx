@@ -1,13 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, ChevronDown, Lock, MapPin, Search, X } from 'lucide-react';
-import { HOSPITAL_LOCATIONS } from '../data/constants';
+import { HOSPITAL_LOCATIONS, OTHER_LOCATION_OPTION } from '../data/constants';
 import {
   CategoryItem,
   EquipmentItem,
   EquipmentStatus,
   UserAccount,
 } from '../types/equipment';
-import { filterEquipment, formatThaiDate, validateBorrowForm } from '../utils/borrowLogic';
+import {
+  filterEquipment,
+  formatThaiDate,
+  resolveDepartmentValue,
+  validateBorrowForm,
+} from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
 
 interface BorrowCatalogViewProps {
@@ -39,11 +44,12 @@ export function BorrowCatalogView({
   onSubmitBorrow,
 }: BorrowCatalogViewProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
-  const [selectedEquipmentId, setSelectedEquipmentId] = useState<string>('');
+  const [selectedEquipmentIds, setSelectedEquipmentIds] = useState<string[]>([]);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [equipmentQuery, setEquipmentQuery] = useState('');
 
   const [usageLocation, setUsageLocation] = useState(HOSPITAL_LOCATIONS[0]);
+  const [customUsageLocation, setCustomUsageLocation] = useState('');
   const [borrowDate, setBorrowDate] = useState(defaultBorrowDate);
   const [dueDate, setDueDate] = useState(defaultDueDate);
   const [purpose, setPurpose] = useState('');
@@ -91,37 +97,29 @@ export function BorrowCatalogView({
     );
   }, [equipment, equipmentQuery, selectedCategoryId, categories]);
 
-  const selectedItem = useMemo(
+  const selectedItems = useMemo(
     () =>
-      equipment.find(
-        (item) =>
-          item.id === selectedEquipmentId &&
-          item.status === EquipmentStatus.AVAILABLE
-      ) ?? null,
-    [equipment, selectedEquipmentId]
+      selectedEquipmentIds
+        .map((id) =>
+          equipment.find(
+            (item) => item.id === id && item.status === EquipmentStatus.AVAILABLE
+          )
+        )
+        .filter((item): item is EquipmentItem => Boolean(item)),
+    [equipment, selectedEquipmentIds]
   );
 
   const handleCategoryChange = (nextCategoryId: string) => {
     setSelectedCategoryId(nextCategoryId);
     setEquipmentQuery('');
-    if (selectedItem && nextCategoryId !== 'all') {
-      const matched = filterEquipment(
-        [selectedItem],
-        '',
-        nextCategoryId,
-        true,
-        categories
-      );
-      if (matched.length === 0) {
-        setSelectedEquipmentId('');
-      }
-    }
   };
 
-  const handleSelectItem = (item: EquipmentItem) => {
-    setSelectedEquipmentId(item.id);
-    setDropdownOpen(false);
-    setEquipmentQuery('');
+  const handleToggleItem = (item: EquipmentItem) => {
+    setSelectedEquipmentIds((prev) =>
+      prev.includes(item.id)
+        ? prev.filter((id) => id !== item.id)
+        : [...prev, item.id]
+    );
     setErrors((prev) => {
       const next = { ...prev };
       delete next.equipment;
@@ -129,15 +127,25 @@ export function BorrowCatalogView({
     });
   };
 
+  const handleRemoveItem = (id: string) => {
+    setSelectedEquipmentIds((prev) => prev.filter((itemId) => itemId !== id));
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const selectedIds = selectedItem ? [selectedItem.id] : [];
-    const validation = validateBorrowForm({
+    const resolvedLocation = resolveDepartmentValue(
       usageLocation,
+      customUsageLocation,
+      OTHER_LOCATION_OPTION
+    );
+    const validIds = selectedItems.map((item) => item.id);
+
+    const validation = validateBorrowForm({
+      usageLocation: resolvedLocation,
       borrowDate,
       dueDate,
       purpose,
-      selectedEquipmentIds: selectedIds,
+      selectedEquipmentIds: validIds,
     });
 
     if (!validation.valid) {
@@ -147,14 +155,21 @@ export function BorrowCatalogView({
 
     setErrors({});
     onSubmitBorrow({
-      equipmentIds: selectedIds,
-      usageLocation,
+      equipmentIds: validIds,
+      usageLocation: resolvedLocation,
       borrowDate,
       dueDate,
       purpose,
       phone: user.phone,
     });
   };
+
+  const triggerSummaryText =
+    selectedItems.length === 0
+      ? '-- เลือกอุปกรณ์ที่ต้องการยืม (เลือกได้มากกว่า 1 ชิ้น) --'
+      : selectedItems.length === 1
+        ? formatEquipmentOption(selectedItems[0])
+        : `เลือกอุปกรณ์แล้ว ${selectedItems.length} รายการ (${selectedItems[0].name} และอีก ${selectedItems.length - 1} ชิ้น)`;
 
   return (
     <div className="space-y-6">
@@ -164,18 +179,18 @@ export function BorrowCatalogView({
           ทำรายการยืม
         </h1>
         <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          เลือกอุปกรณ์ที่ว่างและกรอกรายละเอียดการใช้งานในหน้าเดียว เพื่อส่งคำขออนุมัติจากเจ้าหน้าที่
+          เลือกอุปกรณ์ที่ว่างได้พร้อมกันหลายชิ้นและกรอกรายละเอียดการใช้งานในหน้าเดียว เพื่อส่งคำขออนุมัติจากเจ้าหน้าที่
         </p>
       </div>
 
-      {/* Single-Page Dropdown + Form */}
+      {/* Single-Page Multi-Item Dropdown + Form */}
       <form
         onSubmit={handleSubmit}
         noValidate
         autoComplete="off"
         className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-7 space-y-6"
       >
-        {/* Step 1: 2 Dropdowns for Category & Available Equipment */}
+        {/* Step 1: Category & Multi-Select Available Equipment */}
         <section aria-labelledby="borrow-equipment-section" className="space-y-4">
           <div className="flex items-center justify-between gap-2">
             <h2
@@ -213,13 +228,13 @@ export function BorrowCatalogView({
               </select>
             </div>
 
-            {/* Dropdown 2: Searchable Available Equipment */}
+            {/* Dropdown 2: Searchable Multi-Select Available Equipment */}
             <div className="md:col-span-7 relative" ref={dropdownRef}>
               <label
                 htmlFor="borrow-equipment-trigger"
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
-                เลือกอุปกรณ์ (เฉพาะที่ว่าง)
+                เลือกอุปกรณ์ (เฉพาะที่ว่าง · เลือกได้หลายชิ้น)
               </label>
 
               <div className="relative">
@@ -241,33 +256,17 @@ export function BorrowCatalogView({
                 >
                   <span
                     className={`truncate ${
-                      selectedItem ? 'text-slate-900 font-medium' : 'text-slate-400'
+                      selectedItems.length > 0
+                        ? 'text-slate-900 font-medium'
+                        : 'text-slate-400'
                     }`}
                   >
-                    {selectedItem
-                      ? formatEquipmentOption(selectedItem)
-                      : '-- เลือกอุปกรณ์ที่ต้องการยืม --'}
+                    {triggerSummaryText}
                   </span>
-                  <span className="flex items-center gap-1 shrink-0">
-                    {selectedItem && (
-                      <span
-                        role="button"
-                        tabIndex={0}
-                        aria-label="ล้างอุปกรณ์ที่เลือก"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setSelectedEquipmentId('');
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setSelectedEquipmentId('');
-                          }
-                        }}
-                        className="w-6 h-6 rounded-md flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100"
-                      >
-                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span className="flex items-center gap-1.5 shrink-0">
+                    {selectedItems.length > 0 && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#E6F6F3] text-[#0D7A6E] text-xs font-bold tabular-nums">
+                        {selectedItems.length}
                       </span>
                     )}
                     <ChevronDown
@@ -283,6 +282,7 @@ export function BorrowCatalogView({
                   <div
                     id="borrow-equipment-listbox"
                     role="listbox"
+                    aria-multiselectable="true"
                     aria-label="รายการอุปกรณ์ที่ว่าง"
                     className="absolute left-0 right-0 mt-1.5 z-30 bg-white border border-slate-200 rounded-2xl shadow-lg overflow-hidden"
                   >
@@ -313,14 +313,14 @@ export function BorrowCatalogView({
                         </div>
                       ) : (
                         filteredAvailable.map((item) => {
-                          const isSelected = item.id === selectedEquipmentId;
+                          const isSelected = selectedEquipmentIds.includes(item.id);
                           return (
                             <button
                               key={item.id}
                               type="button"
                               role="option"
                               aria-selected={isSelected}
-                              onClick={() => handleSelectItem(item)}
+                              onClick={() => handleToggleItem(item)}
                               className={`w-full px-3.5 py-2.5 text-left flex items-center justify-between gap-3 transition-colors ${
                                 isSelected
                                   ? 'bg-[#EFFAF7] text-[#0D7A6E]'
@@ -336,16 +336,33 @@ export function BorrowCatalogView({
                                   {item.serialNumber ? ` · S/N: ${item.serialNumber}` : ''}
                                 </div>
                               </div>
-                              {isSelected && (
-                                <Check
-                                  className="w-4 h-4 text-[#0D7A6E] shrink-0"
-                                  aria-hidden="true"
-                                />
-                              )}
+                              <span
+                                className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 transition-colors ${
+                                  isSelected
+                                    ? 'bg-[#0D7A6E] border-[#0D7A6E] text-white'
+                                    : 'border-slate-300 bg-white'
+                                }`}
+                                aria-hidden="true"
+                              >
+                                {isSelected && <Check className="w-3.5 h-3.5" />}
+                              </span>
                             </button>
                           );
                         })
                       )}
+                    </div>
+
+                    <div className="px-3 py-2 border-t border-slate-100 bg-slate-50/70 flex items-center justify-between gap-2">
+                      <span className="text-xs text-slate-500 tabular-nums">
+                        เลือกแล้ว {selectedItems.length} รายการ
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setDropdownOpen(false)}
+                        className="h-8 px-3 rounded-lg bg-[#0D7A6E] text-white text-xs font-semibold hover:bg-[#0A6359]"
+                      >
+                        ตกลง
+                      </button>
                     </div>
                   </div>
                 )}
@@ -357,27 +374,55 @@ export function BorrowCatalogView({
             </div>
           </div>
 
-          {/* Selected Equipment Preview Strip */}
-          {selectedItem && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-[#EFFAF7] border border-[#C6EAE1]">
-              <div className="flex items-center gap-3 min-w-0">
-                <EquipmentIcon category={selectedItem.category} size="sm" />
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-slate-900 truncate">
-                    {formatEquipmentOption(selectedItem)}
-                  </div>
-                  <div className="text-xs text-slate-600 truncate mt-0.5">
-                    หมวดหมู่: {selectedItem.category}
-                    {selectedItem.serialNumber
-                      ? ` · S/N: ${selectedItem.serialNumber}`
-                      : ''}
-                  </div>
-                </div>
+          {/* Selected Equipment Preview List */}
+          {selectedItems.length > 0 && (
+            <div className="space-y-2.5 pt-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-slate-700 tabular-nums">
+                  รายการอุปกรณ์ที่เลือก ({selectedItems.length} ชิ้น)
+                </span>
+                {selectedItems.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedEquipmentIds([])}
+                    className="text-rose-600 hover:underline font-medium"
+                  >
+                    ล้างรายการทั้งหมด
+                  </button>
+                )}
               </div>
-              <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#0D7A6E] shrink-0">
-                <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                พร้อมให้ยืม
-              </span>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                {selectedItems.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#EFFAF7] border border-[#C6EAE1]"
+                  >
+                    <div className="flex items-center gap-3 min-w-0">
+                      <EquipmentIcon category={item.category} size="sm" />
+                      <div className="min-w-0">
+                        <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
+                          [{item.code}] {item.name}
+                        </div>
+                        <div className="text-[11px] text-slate-600 truncate mt-0.5 flex items-center gap-1">
+                          <MapPin className="w-3 h-3 text-[#0D7A6E] shrink-0" aria-hidden="true" />
+                          <span className="truncate">
+                            {item.location} · {item.category}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`นำ ${item.name} ออกจากรายการ`}
+                      onClick={() => handleRemoveItem(item.id)}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-white transition-colors shrink-0"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </section>
@@ -419,7 +464,7 @@ export function BorrowCatalogView({
 
         <hr className="border-slate-100" />
 
-        {/* Step 3: Usage Location, Dates, Purpose */}
+        {/* Step 3: Usage Location (with Other option), Dates, Purpose */}
         <section aria-labelledby="borrow-details-section" className="space-y-4">
           <h2
             id="borrow-details-section"
@@ -440,8 +485,22 @@ export function BorrowCatalogView({
               <select
                 id="usage-location"
                 value={usageLocation}
-                onChange={(e) => setUsageLocation(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                onChange={(e) => {
+                  setUsageLocation(e.target.value);
+                  if (e.target.value !== OTHER_LOCATION_OPTION) {
+                    setCustomUsageLocation('');
+                  }
+                  if (errors.usageLocation) {
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.usageLocation;
+                      return next;
+                    });
+                  }
+                }}
+                className={`w-full h-11 px-3.5 rounded-xl bg-white border text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                  errors.usageLocation ? 'border-rose-400' : 'border-slate-200'
+                }`}
               >
                 {HOSPITAL_LOCATIONS.map((loc) => (
                   <option key={loc} value={loc}>
@@ -449,6 +508,19 @@ export function BorrowCatalogView({
                   </option>
                 ))}
               </select>
+              {usageLocation === OTHER_LOCATION_OPTION && (
+                <input
+                  id="custom-usage-location"
+                  type="text"
+                  autoComplete="off"
+                  value={customUsageLocation}
+                  onChange={(e) => setCustomUsageLocation(e.target.value)}
+                  placeholder="ระบุสถานที่ใช้งาน เช่น ลานกิจกรรมหน้าอาคาร"
+                  className={`mt-2 w-full h-11 px-3.5 rounded-xl bg-white border text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                    errors.usageLocation ? 'border-rose-400' : 'border-slate-200'
+                  }`}
+                />
+              )}
               {errors.usageLocation && (
                 <p className="text-xs text-rose-600 mt-1">{errors.usageLocation}</p>
               )}
@@ -538,9 +610,11 @@ export function BorrowCatalogView({
           </p>
           <button
             type="submit"
-            className="w-full sm:w-auto sm:min-w-[220px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors shrink-0"
+            className="w-full sm:w-auto sm:min-w-[220px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors shrink-0 tabular-nums"
           >
-            ส่งคำขอยืม
+            {selectedItems.length > 1
+              ? `ส่งคำขอยืม (${selectedItems.length} รายการ)`
+              : 'ส่งคำขอยืม'}
           </button>
         </div>
       </form>

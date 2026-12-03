@@ -1,3 +1,5 @@
+export const OTHER_LOCATION_OPTION = 'อื่นๆ (โปรดระบุ)';
+
 export const HOSPITAL_LOCATIONS: string[] = [
   'ห้องประชุม ชั้น 3',
   'ห้องประชุมสมเด็จพระเจ้าตากสิน ชั้น 5',
@@ -5,6 +7,7 @@ export const HOSPITAL_LOCATIONS: string[] = [
   'ห้องฝึกอบรมวิชาการ ชั้น 2',
   'ห้องโสตทัศนศึกษา (ใช้งานภายใน)',
   'งานนอกสถานที่ / หน่วยแพทย์เคลื่อนที่',
+  OTHER_LOCATION_OPTION,
 ];
 
 export const OTHER_DEPARTMENT_OPTION = 'อื่นๆ (โปรดระบุ)';

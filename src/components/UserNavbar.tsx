@@ -5,6 +5,7 @@ import {
   Home,
   LogOut,
   Plus,
+  RefreshCw,
   Settings,
   ShieldCheck,
 } from 'lucide-react';
@@ -17,6 +18,8 @@ interface UserNavbarProps {
   user: UserAccount;
   onSwitchToAdmin: () => void;
   onOpenProfileSettings: () => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
   onLogout: () => void;
   hideMobileBottomNav?: boolean;
   children: React.ReactNode;
@@ -28,6 +31,8 @@ export function UserNavbar({
   user,
   onSwitchToAdmin,
   onOpenProfileSettings,
+  onRefresh,
+  isRefreshing = false,
   onLogout,
   hideMobileBottomNav = false,
   children,
@@ -54,12 +59,12 @@ export function UserNavbar({
         className="hidden md:flex md:flex-col md:justify-between w-64 shrink-0 bg-white border-r border-slate-200 h-screen sticky top-0"
       >
         <div className="flex flex-col min-h-0">
-          {/* Brand Header */}
-          <div className="px-5 py-5 border-b border-slate-100">
+          {/* Brand Header + Refresh */}
+          <div className="px-5 py-5 border-b border-slate-100 flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={() => onSelectTab('home')}
-              className="flex items-center gap-3 text-left w-full group"
+              className="flex items-center gap-3 text-left min-w-0 flex-1 group"
             >
               <span className="w-9 h-9 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
                 <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
@@ -73,6 +78,21 @@ export function UserNavbar({
                 </div>
               </div>
             </button>
+            {onRefresh && (
+              <button
+                type="button"
+                aria-label="รีเฟรชข้อมูลล่าสุด"
+                title="รีเฟรชข้อมูลล่าสุด"
+                disabled={isRefreshing}
+                onClick={onRefresh}
+                className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-500 hover:text-[#0D7A6E] flex items-center justify-center shrink-0 transition-colors disabled:opacity-50"
+              >
+                <RefreshCw
+                  className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#0D7A6E]' : ''}`}
+                  aria-hidden="true"
+                />
+              </button>
+            )}
           </div>
 
           {/* Primary Action Button */}

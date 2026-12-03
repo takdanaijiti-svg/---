@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Search, X } from 'lucide-react';
+import { Check, Printer, Search, X } from 'lucide-react';
 import { BorrowRecord, BorrowStatus } from '../types/equipment';
 import { filterRecords, formatThaiDate, isOverdue } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
@@ -11,6 +11,7 @@ interface AdminRequestsViewProps {
   onApprove: (recordId: string) => void;
   onReject: (recordId: string) => void;
   onRequestReturn: (record: BorrowRecord) => void;
+  onPrintSlip?: (record: BorrowRecord) => void;
 }
 
 const FILTER_TABS: { id: BorrowStatus | 'all'; label: string }[] = [
@@ -28,6 +29,7 @@ export function AdminRequestsView({
   onApprove,
   onReject,
   onRequestReturn,
+  onPrintSlip,
 }: AdminRequestsViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<BorrowStatus | 'all'>('all');
@@ -215,6 +217,18 @@ export function AdminRequestsView({
                     รับคืนอุปกรณ์
                   </button>
                 )}
+
+                {onPrintSlip && (
+                  <button
+                    type="button"
+                    onClick={() => onPrintSlip(rec)}
+                    aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                    className="w-full h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                    พิมพ์ใบยืม-คืน
+                  </button>
+                )}
               </article>
             );
           })
@@ -288,64 +302,78 @@ export function AdminRequestsView({
                         <BorrowStatusLabel status={rec.status} overdue={overdue} />
                       </td>
                       <td className="py-3 px-3 text-right whitespace-nowrap">
-                        {rec.status === BorrowStatus.PENDING ? (
-                          <div className="inline-flex items-center gap-1.5">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {rec.status === BorrowStatus.PENDING ? (
+                            <>
+                              <button
+                                type="button"
+                                aria-label={`อนุมัติ ${rec.requestCode}`}
+                                onClick={() => onApprove(rec.id)}
+                                className="h-8 px-2.5 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center gap-1"
+                              >
+                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                อนุมัติ
+                              </button>
+                              <button
+                                type="button"
+                                aria-label={`ปฏิเสธ ${rec.requestCode}`}
+                                onClick={() => onReject(rec.id)}
+                                className="h-8 px-2 rounded-lg border border-slate-200 hover:bg-rose-50 hover:text-rose-700 text-xs font-medium text-slate-600 inline-flex items-center gap-1"
+                              >
+                                <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            </>
+                          ) : isReturnPending ? (
                             <button
                               type="button"
-                              aria-label={`อนุมัติ ${rec.requestCode}`}
-                              onClick={() => onApprove(rec.id)}
-                              className="h-8 px-2.5 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center gap-1"
+                              onClick={() => onRequestReturn(rec)}
+                              className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold transition-colors"
                             >
-                              <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                              อนุมัติ
+                              ยืนยันรับคืน
                             </button>
+                          ) : rec.status === BorrowStatus.ACTIVE ? (
                             <button
                               type="button"
-                              aria-label={`ปฏิเสธ ${rec.requestCode}`}
-                              onClick={() => onReject(rec.id)}
-                              className="h-8 px-2 rounded-lg border border-slate-200 hover:bg-rose-50 hover:text-rose-700 text-xs font-medium text-slate-600 inline-flex items-center gap-1"
+                              onClick={() => onRequestReturn(rec)}
+                              className="h-8 px-3 rounded-lg bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] transition-colors"
                             >
-                              <X className="w-3.5 h-3.5" aria-hidden="true" />
+                              รับคืน
                             </button>
-                          </div>
-                        ) : isReturnPending ? (
-                          <button
-                            type="button"
-                            onClick={() => onRequestReturn(rec)}
-                            className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold transition-colors"
-                          >
-                            ยืนยันรับคืน
-                          </button>
-                        ) : rec.status === BorrowStatus.ACTIVE ? (
-                          <button
-                            type="button"
-                            onClick={() => onRequestReturn(rec)}
-                            className="h-8 px-3 rounded-lg bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] transition-colors"
-                          >
-                            รับคืน
-                          </button>
-                        ) : (
-                          <div className="text-right text-xs text-slate-500 max-w-[200px] ml-auto space-y-0.5 whitespace-normal">
-                            {rec.returnCondition && (
-                              <div className="font-medium text-slate-700">
-                                {rec.returnCondition}
-                              </div>
-                            )}
-                            {rec.returnNote && (
-                              <div className="text-[11px] text-slate-500 truncate">
-                                เจ้าหน้าที่: {rec.returnNote}
-                              </div>
-                            )}
-                            {rec.userReturnNote && (
-                              <div className="text-[11px] text-indigo-700 truncate">
-                                ผู้ยืม: {rec.userReturnNote}
-                              </div>
-                            )}
-                            {!rec.returnCondition && !rec.returnNote && !rec.userReturnNote && (
-                              <span>-</span>
-                            )}
-                          </div>
-                        )}
+                          ) : (
+                            <div className="text-right text-xs text-slate-500 max-w-[180px] space-y-0.5 whitespace-normal mr-1">
+                              {rec.returnCondition && (
+                                <div className="font-medium text-slate-700">
+                                  {rec.returnCondition}
+                                </div>
+                              )}
+                              {rec.returnNote && (
+                                <div className="text-[11px] text-slate-500 truncate">
+                                  เจ้าหน้าที่: {rec.returnNote}
+                                </div>
+                              )}
+                              {rec.userReturnNote && (
+                                <div className="text-[11px] text-indigo-700 truncate">
+                                  ผู้ยืม: {rec.userReturnNote}
+                                </div>
+                              )}
+                              {!rec.returnCondition && !rec.returnNote && !rec.userReturnNote && (
+                                <span>-</span>
+                              )}
+                            </div>
+                          )}
+
+                          {onPrintSlip && (
+                            <button
+                              type="button"
+                              onClick={() => onPrintSlip(rec)}
+                              aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                              title="พิมพ์ใบยืม-คืน"
+                              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-slate-500 inline-flex items-center justify-center transition-colors shrink-0"
+                            >
+                              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Download, Search } from 'lucide-react';
+import { Download, Printer, Search } from 'lucide-react';
 import { BorrowRecord, BorrowStatus } from '../types/equipment';
 import {
   filterRecords,
@@ -12,9 +12,14 @@ import { BorrowStatusLabel } from './StatusBadge';
 interface AdminHistoryViewProps {
   records: BorrowRecord[];
   todayIso: string;
+  onPrintSlip?: (record: BorrowRecord) => void;
 }
 
-export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
+export function AdminHistoryView({
+  records,
+  todayIso,
+  onPrintSlip,
+}: AdminHistoryViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<BorrowStatus | 'all'>('all');
 
@@ -136,6 +141,19 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
                 )}
               </div>
             )}
+            {onPrintSlip && (
+              <div className="pt-2 border-t border-slate-100 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => onPrintSlip(rec)}
+                  aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                  className="h-8 px-3 rounded-lg border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 transition-colors"
+                >
+                  <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                  พิมพ์ใบยืม
+                </button>
+              </div>
+            )}
           </article>
         ))}
       </div>
@@ -154,6 +172,7 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
                 <th className="py-3 px-3 whitespace-nowrap">วันที่คืนจริง</th>
                 <th className="py-3 px-3 whitespace-nowrap">สถานะ</th>
                 <th className="py-3 px-3">สภาพ / หมายเหตุ</th>
+                {onPrintSlip && <th className="py-3 px-3 text-right whitespace-nowrap">ใบยืม</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-[13px]">
@@ -212,6 +231,19 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
                       <span>-</span>
                     )}
                   </td>
+                  {onPrintSlip && (
+                    <td className="py-3 px-3 text-right whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => onPrintSlip(rec)}
+                        aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
+                        className="h-8 px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-xs font-medium text-slate-600 inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                        พิมพ์
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
