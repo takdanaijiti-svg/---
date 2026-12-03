@@ -182,28 +182,47 @@ export function AdminDashboardView({
           {/* Stacked Proportion Bar */}
           <div className="space-y-4">
             <div
-              className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden flex"
+              className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden"
               role="img"
               aria-label={`ว่าง ${analytics.statusBreakdown.available.percent}% กำลังถูกยืม ${analytics.statusBreakdown.borrowed.percent}% ซ่อมบำรุงหรือชำรุด ${analytics.statusBreakdown.unavailable.percent}%`}
             >
-              {analytics.statusBreakdown.available.percent > 0 && (
-                <div
-                  style={{ width: `${analytics.statusBreakdown.available.percent}%` }}
-                  className="bg-emerald-500 h-full transition-all"
-                />
-              )}
-              {analytics.statusBreakdown.borrowed.percent > 0 && (
-                <div
-                  style={{ width: `${analytics.statusBreakdown.borrowed.percent}%` }}
-                  className="bg-amber-500 h-full transition-all"
-                />
-              )}
-              {analytics.statusBreakdown.unavailable.percent > 0 && (
-                <div
-                  style={{ width: `${analytics.statusBreakdown.unavailable.percent}%` }}
-                  className="bg-rose-500 h-full transition-all"
-                />
-              )}
+              <svg
+                viewBox="0 0 100 10"
+                preserveAspectRatio="none"
+                className="w-full h-full block"
+                aria-hidden="true"
+              >
+                {analytics.statusBreakdown.available.percent > 0 && (
+                  <rect
+                    x={0}
+                    y={0}
+                    width={analytics.statusBreakdown.available.percent}
+                    height={10}
+                    className="fill-emerald-500"
+                  />
+                )}
+                {analytics.statusBreakdown.borrowed.percent > 0 && (
+                  <rect
+                    x={analytics.statusBreakdown.available.percent}
+                    y={0}
+                    width={analytics.statusBreakdown.borrowed.percent}
+                    height={10}
+                    className="fill-amber-500"
+                  />
+                )}
+                {analytics.statusBreakdown.unavailable.percent > 0 && (
+                  <rect
+                    x={
+                      analytics.statusBreakdown.available.percent +
+                      analytics.statusBreakdown.borrowed.percent
+                    }
+                    y={0}
+                    width={analytics.statusBreakdown.unavailable.percent}
+                    height={10}
+                    className="fill-rose-500"
+                  />
+                )}
+              </svg>
             </div>
 
             <div className="grid grid-cols-3 gap-3">
@@ -388,10 +407,20 @@ export function AdminDashboardView({
                       </div>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
-                      <div
-                        style={{ width: `${widthPct}%` }}
-                        className="h-full rounded-full bg-[#0D7A6E]"
-                      />
+                      <svg
+                        viewBox="0 0 100 6"
+                        preserveAspectRatio="none"
+                        className="w-full h-full block"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x={0}
+                          y={0}
+                          width={widthPct}
+                          height={6}
+                          className="fill-[#0D7A6E]"
+                        />
+                      </svg>
                     </div>
                   </div>
                 );
