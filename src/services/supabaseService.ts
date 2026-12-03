@@ -4,14 +4,12 @@ import {
   BorrowRecord,
   BorrowStatus,
   CategoryItem,
-  EquipmentCategory,
   EquipmentItem,
   EquipmentStatus,
   ReturnCondition,
   UserAccount,
   UserRole,
 } from '../types/equipment';
-import { generateNextRequestCode } from '../utils/borrowLogic';
 
 function requireSupabase() {
   if (!isSupabaseConfigured || !supabase) {
@@ -46,8 +44,23 @@ export function translateSupabaseError(error: unknown, fallbackMessage: string):
   if (lower.includes('row-level security') || lower.includes('permission denied')) {
     return 'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้ กรุณาติดต่อผู้ดูแลระบบ';
   }
-  if (lower.includes('duplicate key') && lower.includes('code')) {
-    return 'รหัสครุภัณฑ์นี้มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น';
+  if (lower.includes('duplicate key')) {
+    if (
+      lower.includes('asset_code') ||
+      lower.includes('equipment_code') ||
+      lower.includes('equipment_asset')
+    ) {
+      return 'รหัสครุภัณฑ์นี้มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น';
+    }
+    if (lower.includes('request_code')) {
+      return 'รหัสคำขอยืมซ้ำในระบบ กรุณาลองส่งคำขอใหม่อีกครั้ง';
+    }
+    if (lower.includes('email')) {
+      return 'อีเมลนี้ถูกใช้งานในระบบแล้ว กรุณาใช้อีเมลอื่น';
+    }
+    if (lower.includes('code')) {
+      return 'รหัสข้อมูลนี้มีอยู่ในระบบแล้ว กรุณาตรวจสอบอีกครั้ง';
+    }
   }
   return msg || fallbackMessage;
 }
@@ -101,13 +114,16 @@ interface RawBorrowRecordRow {
   returned_date?: string | null;
   status: string;
   return_condition?: string | null;
+  user_return_note?: string | null;
+  admin_return_note?: string | null;
+  return_note?: string | null;
   created_at?: string | null;
   equipment?: RawEquipmentRow | RawEquipmentRow[] | null;
   users?: RawUserRow | RawUserRow[] | null;
   borrower?: RawUserRow | RawUserRow[] | null;
 }
 
-function parseDbId(id: string | number): string | number {
+export function parseDbId(id: string | number): string | number {
   const str = String(id).trim();
   return /^\d+$/.test(str) ? Number(str) : str;
 }
@@ -229,6 +245,14 @@ export function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
   const resolvedDueDate = String(row.return_due_date ?? row.due_date ?? '');
   const resolvedReturnedDate = row.actual_return_date ?? row.returned_date ?? undefined;
 
+  const resolvedUserReturnNote = row.user_return_note
+    ? String(row.user_return_note).trim() || undefined
+    : undefined;
+  const rawAdminNote = row.admin_return_note ?? row.return_note;
+  const resolvedAdminReturnNote = rawAdminNote
+    ? String(rawAdminNote).trim() || undefined
+    : undefined;
+
   return {
     id: String(row.id),
     requestCode: String(row.request_code ?? ''),
@@ -247,14 +271,15 @@ export function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
     returnedDate: resolvedReturnedDate ? String(resolvedReturnedDate) : undefined,
     purpose: String(row.purpose ?? ''),
     status: normalizeBorrowStatus(row.status),
+    userReturnNote: resolvedUserReturnNote,
     returnCondition: row.return_condition
       ? (row.return_condition as ReturnCondition)
       : undefined,
+    returnNote: resolvedAdminReturnNote,
   };
 }
 
 export function buildBorrowRecordInsertRow(params: {
-  requestCode: string;
   userId: string;
   equipmentId: string;
   location: string;
@@ -263,7 +288,7 @@ export function buildBorrowRecordInsertRow(params: {
   dueDate: string;
 }) {
   return {
-    request_code: params.requestCode,
+    request_code: null,
     user_id: params.userId,
     equipment_id: parseDbId(params.equipmentId),
     location: params.location.trim(),
@@ -739,7 +764,7 @@ export async function updateUserRoleInDb(
 }
 
 export const BORROW_RECORD_SELECT =
-  'id, request_code, user_id, equipment_id, location, purpose, borrow_date, return_due_date, actual_return_date, status, return_condition, created_at, equipment!equipment_id(*, categories(*)), users!user_id(*)';
+  'id, request_code, user_id, equipment_id, location, purpose, borrow_date, return_due_date, actual_return_date, status, return_condition, user_return_note, admin_return_note, created_at, equipment!equipment_id(*, categories(*)), users!user_id(*)';
 
 export async function fetchBorrowRecords(user: UserAccount): Promise<BorrowRecord[]> {
   const client = requireSupabase();
@@ -883,7 +908,8 @@ export async function updateEquipmentInDb(
 ): Promise<EquipmentItem> {
   const client = requireSupabase();
   const categoryId = await resolveCategoryId(item.category, item.categoryId, categories);
-  const parsedCategoryId = /^\d+$/.test(categoryId) ? Number(categoryId) : categoryId;
+  const parsedCategoryId = parseDbId(categoryId);
+  const parsedEquipmentId = parseDbId(item.id);
 
   const primary = await client
     .from('equipment')
@@ -895,7 +921,7 @@ export async function updateEquipmentInDb(
       storage_location: item.location.trim(),
       status: item.status,
     })
-    .eq('id', item.id)
+    .eq('id', parsedEquipmentId)
     .select('*, categories(*)')
     .single();
 
@@ -919,7 +945,7 @@ export async function updateEquipmentInDb(
         description: item.description.trim(),
         accessories: item.accessories.trim(),
       })
-      .eq('id', item.id)
+      .eq('id', parsedEquipmentId)
       .select('*, categories(*)')
       .single();
 
@@ -938,7 +964,10 @@ export async function updateEquipmentInDb(
 
 export async function deleteEquipmentInDb(equipmentId: string): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client.from('equipment').delete().eq('id', equipmentId);
+  const { error } = await client
+    .from('equipment')
+    .delete()
+    .eq('id', parseDbId(equipmentId));
   if (error) {
     throw new Error(
       translateSupabaseError(
@@ -958,64 +987,16 @@ export async function createBorrowRecordsInDb(payload: {
   purpose: string;
 }): Promise<void> {
   const client = requireSupabase();
-  const { data: existingCodes } = await client
-    .from('borrow_records')
-    .select('request_code')
-    .order('created_at', { ascending: false })
-    .limit(100);
-
-  let pseudoRecords: BorrowRecord[] = (existingCodes ?? []).map((r, idx) => ({
-    id: String(idx),
-    requestCode: String(r.request_code),
-    equipmentId: '',
-    equipmentCode: '',
-    equipmentName: '',
-    equipmentCategory: EquipmentCategory.CONFERENCE,
-    equipmentLocation: '',
-    borrowerId: '',
-    borrowerName: '',
-    department: '',
-    phone: '',
-    usageLocation: '',
-    borrowDate: '',
-    dueDate: '',
-    purpose: '',
-    status: BorrowStatus.PENDING,
-  }));
-
-  const rowsToInsert = payload.equipmentIds.map((eqId) => {
-    const requestCode = generateNextRequestCode(pseudoRecords);
-    pseudoRecords = [
-      {
-        id: requestCode,
-        requestCode,
-        equipmentId: eqId,
-        equipmentCode: '',
-        equipmentName: '',
-        equipmentCategory: EquipmentCategory.CONFERENCE,
-        equipmentLocation: '',
-        borrowerId: '',
-        borrowerName: '',
-        department: '',
-        phone: '',
-        usageLocation: '',
-        borrowDate: '',
-        dueDate: '',
-        purpose: '',
-        status: BorrowStatus.PENDING,
-      },
-      ...pseudoRecords,
-    ];
-    return buildBorrowRecordInsertRow({
-      requestCode,
+  const rowsToInsert = payload.equipmentIds.map((eqId) =>
+    buildBorrowRecordInsertRow({
       userId: payload.user.id,
       equipmentId: eqId,
       location: payload.usageLocation,
       purpose: payload.purpose,
       borrowDate: payload.borrowDate,
       dueDate: payload.dueDate,
-    });
-  });
+    })
+  );
 
   const { error } = await client.from('borrow_records').insert(rowsToInsert);
   if (error) {
@@ -1043,13 +1024,14 @@ export async function cancelBorrowRecordInDb(
 export async function requestReturnRecordInDb(
   recordId: string,
   userId: string,
-  _note: string
+  note: string
 ): Promise<void> {
   const client = requireSupabase();
   const { error } = await client
     .from('borrow_records')
     .update({
       status: BorrowStatus.RETURN_PENDING,
+      user_return_note: note.trim() || null,
     })
     .eq('id', parseDbId(recordId))
     .eq('user_id', userId)
@@ -1065,38 +1047,79 @@ export async function approveBorrowRecordInDb(
   _adminName: string
 ): Promise<void> {
   const client = requireSupabase();
-  const { error: recError } = await client
+  const parsedEquipmentId = parseDbId(record.equipmentId);
+  const parsedRecordId = parseDbId(record.id);
+
+  // Verify equipment is still available in DB before approving
+  const { data: eqRow, error: eqFetchError } = await client
+    .from('equipment')
+    .select('id, status')
+    .eq('id', parsedEquipmentId)
+    .maybeSingle();
+
+  if (eqFetchError) {
+    throw new Error(
+      translateSupabaseError(eqFetchError, 'ไม่สามารถตรวจสอบสถานะอุปกรณ์ได้')
+    );
+  }
+
+  if (!eqRow || normalizeEquipmentStatus(eqRow.status) !== EquipmentStatus.AVAILABLE) {
+    throw new Error('อุปกรณ์นี้ถูกอนุมัติให้ผู้ใช้งานอื่นยืมไปแล้ว');
+  }
+
+  // Atomically mark equipment as borrowed only if its status has not changed
+  const { data: claimedEq, error: eqUpdateError } = await client
+    .from('equipment')
+    .update({ status: EquipmentStatus.BORROWED })
+    .eq('id', parsedEquipmentId)
+    .eq('status', eqRow.status)
+    .select('id')
+    .maybeSingle();
+
+  if (eqUpdateError) {
+    throw new Error(
+      translateSupabaseError(eqUpdateError, 'ไม่สามารถอัปเดตสถานะอุปกรณ์ได้')
+    );
+  }
+
+  if (!claimedEq) {
+    throw new Error('อุปกรณ์นี้ถูกอนุมัติให้ผู้ใช้งานอื่นยืมไปแล้ว');
+  }
+
+  const { data: updatedRec, error: recError } = await client
     .from('borrow_records')
     .update({
       status: BorrowStatus.ACTIVE,
     })
-    .eq('id', parseDbId(record.id))
-    .eq('status', BorrowStatus.PENDING);
+    .eq('id', parsedRecordId)
+    .eq('status', BorrowStatus.PENDING)
+    .select('id')
+    .maybeSingle();
 
-  if (recError) {
-    throw new Error(translateSupabaseError(recError, 'ไม่สามารถอนุมัติคำขอยืมได้'));
-  }
-
-  const { error: eqError } = await client
-    .from('equipment')
-    .update({ status: EquipmentStatus.BORROWED })
-    .eq('id', parseDbId(record.equipmentId));
-
-  if (eqError) {
-    throw new Error(translateSupabaseError(eqError, 'ไม่สามารถอัปเดตสถานะอุปกรณ์ได้'));
+  if (recError || !updatedRec) {
+    // Roll back equipment status if borrow record update failed or was no longer pending
+    await client
+      .from('equipment')
+      .update({ status: eqRow.status })
+      .eq('id', parsedEquipmentId);
+    if (recError) {
+      throw new Error(translateSupabaseError(recError, 'ไม่สามารถอนุมัติคำขอยืมได้'));
+    }
+    throw new Error('คำขอยืมนี้ถูกดำเนินการไปแล้วหรือถูกยกเลิก');
   }
 }
 
 export async function rejectBorrowRecordInDb(
   recordId: string,
   _adminName: string,
-  _reason?: string
+  reason?: string
 ): Promise<void> {
   const client = requireSupabase();
   const { error } = await client
     .from('borrow_records')
     .update({
       status: BorrowStatus.REJECTED,
+      admin_return_note: reason?.trim() || 'ไม่อนุมัติคำขอโดยเจ้าหน้าที่',
     })
     .eq('id', parseDbId(recordId))
     .eq('status', BorrowStatus.PENDING);
@@ -1110,7 +1133,7 @@ export async function confirmReturnRecordInDb(
   record: BorrowRecord,
   returnedDate: string,
   condition: ReturnCondition,
-  _note: string
+  note: string
 ): Promise<void> {
   const client = requireSupabase();
   const { error: recError } = await client
@@ -1119,6 +1142,7 @@ export async function confirmReturnRecordInDb(
       status: BorrowStatus.RETURNED,
       actual_return_date: returnedDate,
       return_condition: condition,
+      admin_return_note: note.trim() || null,
     })
     .eq('id', parseDbId(record.id))
     .in('status', [BorrowStatus.ACTIVE, BorrowStatus.RETURN_PENDING]);

@@ -402,6 +402,7 @@ export default function App() {
       showToast('อนุมัติคำขอยืมอุปกรณ์เรียบร้อยแล้ว');
     } catch (err) {
       showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติคำขอยืมได้'));
+      await loadAppData(currentUser);
     }
   };
 

@@ -14,6 +14,7 @@ import {
   mapUserRow,
   normalizeBorrowStatus,
   normalizeEquipmentStatus,
+  parseDbId,
   translateSupabaseError,
 } from './supabaseService';
 
@@ -200,7 +201,7 @@ test('normalizeEquipmentStatus maps English and Thai status variants safely', ()
   assert.equal(normalizeEquipmentStatus('damaged'), EquipmentStatus.DAMAGED);
 });
 
-test('translateSupabaseError translates Supabase Auth and RLS errors to Thai', () => {
+test('translateSupabaseError translates Supabase Auth, RLS, and distinct duplicate errors to Thai', () => {
   assert.equal(
     translateSupabaseError(new Error('Invalid login credentials'), 'fallback'),
     'อีเมลหรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง'
@@ -220,20 +221,45 @@ test('translateSupabaseError translates Supabase Auth and RLS errors to Thai', (
     ),
     'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้ กรุณาติดต่อผู้ดูแลระบบ'
   );
+  assert.equal(
+    translateSupabaseError(
+      new Error('duplicate key value violates unique constraint "equipment_asset_code_key"'),
+      'fallback'
+    ),
+    'รหัสครุภัณฑ์นี้มีอยู่ในระบบแล้ว กรุณาใช้รหัสอื่น'
+  );
+  assert.equal(
+    translateSupabaseError(
+      new Error('duplicate key value violates unique constraint "borrow_records_request_code_key"'),
+      'fallback'
+    ),
+    'รหัสคำขอยืมซ้ำในระบบ กรุณาลองส่งคำขอใหม่อีกครั้ง'
+  );
 });
 
-test('BORROW_RECORD_SELECT uses user_id, users!user_id(*), and real borrow_records columns', () => {
+test('parseDbId converts numeric strings to numbers and preserves UUIDs', () => {
+  assert.equal(parseDbId('42'), 42);
+  assert.equal(parseDbId(' 105 '), 105);
+  assert.equal(
+    parseDbId('550e8400-e29b-41d4-a716-446655440000'),
+    '550e8400-e29b-41d4-a716-446655440000'
+  );
+});
+
+test('BORROW_RECORD_SELECT uses user_id, users!user_id(*), and return note columns', () => {
   assert.equal(BORROW_RECORD_SELECT.includes('borrower_id'), false);
   assert.equal(BORROW_RECORD_SELECT.includes('users!user_id(*)'), true);
   assert.equal(BORROW_RECORD_SELECT.includes('return_due_date'), true);
   assert.equal(BORROW_RECORD_SELECT.includes('actual_return_date'), true);
   assert.equal(BORROW_RECORD_SELECT.includes('location'), true);
+  assert.equal(BORROW_RECORD_SELECT.includes('user_return_note'), true);
+  assert.equal(BORROW_RECORD_SELECT.includes('admin_return_note'), true);
 });
 
-test('mapBorrowRecordRow and buildBorrowRecordInsertRow use exact real borrow_records schema', () => {
+test('mapBorrowRecordRow maps return notes and buildBorrowRecordInsertRow sends request_code: null for DB Trigger', () => {
   const mapped = mapBorrowRecordRow({
     id: 101,
-    request_code: 'REQ-69001',
+    request_code: 'AV-2569-001',
     user_id: 'uid-999',
     equipment_id: 12,
     location: 'ห้องประชุม ชั้น 3',
@@ -243,6 +269,8 @@ test('mapBorrowRecordRow and buildBorrowRecordInsertRow use exact real borrow_re
     actual_return_date: '2026-12-04',
     status: 'returned',
     return_condition: ReturnCondition.NORMAL,
+    user_return_note: 'นำมาวางไว้ที่โต๊ะเจ้าหน้าที่ช่วงบ่าย',
+    admin_return_note: 'ตรวจเช็กครบชุดพร้อมสายไฟ',
     created_at: '2026-12-02T10:00:00Z',
     equipment: {
       id: 12,
@@ -268,10 +296,11 @@ test('mapBorrowRecordRow and buildBorrowRecordInsertRow use exact real borrow_re
   assert.equal(mapped.returnedDate, '2026-12-04');
   assert.equal(mapped.status, BorrowStatus.RETURNED);
   assert.equal(mapped.returnCondition, ReturnCondition.NORMAL);
+  assert.equal(mapped.userReturnNote, 'นำมาวางไว้ที่โต๊ะเจ้าหน้าที่ช่วงบ่าย');
+  assert.equal(mapped.returnNote, 'ตรวจเช็กครบชุดพร้อมสายไฟ');
   assert.equal(mapped.equipmentCode, 'AV-012');
 
   const insertPayload = buildBorrowRecordInsertRow({
-    requestCode: 'REQ-69002',
     userId: 'uid-999',
     equipmentId: '12',
     location: ' ห้องประชุม ชั้น 3 ',
@@ -281,7 +310,7 @@ test('mapBorrowRecordRow and buildBorrowRecordInsertRow use exact real borrow_re
   });
 
   assert.deepEqual(insertPayload, {
-    request_code: 'REQ-69002',
+    request_code: null,
     user_id: 'uid-999',
     equipment_id: 12,
     location: 'ห้องประชุม ชั้น 3',

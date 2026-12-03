@@ -49,9 +49,11 @@ create table if not exists public.equipment (
 );
 
 -- 4. Borrow Records table
+create sequence if not exists public.borrow_request_code_seq start with 1;
+
 create table if not exists public.borrow_records (
   id uuid primary key default gen_random_uuid(),
-  request_code text not null unique,
+  request_code text unique,
   user_id uuid not null references public.users(id) on delete cascade,
   equipment_id bigint not null references public.equipment(id) on delete restrict,
   location text not null,
@@ -61,8 +63,62 @@ create table if not exists public.borrow_records (
   actual_return_date date,
   status text not null default 'pending' check (status in ('pending', 'active', 'return_pending', 'returned', 'rejected')),
   return_condition text,
+  user_return_note text,
+  admin_return_note text,
   created_at timestamptz not null default now()
 );
+
+alter table public.borrow_records add column if not exists user_return_note text;
+alter table public.borrow_records add column if not exists admin_return_note text;
+
+-- Auto-generate unique request_code (e.g. AV-2569-001) when client sends NULL
+create or replace function public.generate_borrow_request_code()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  thai_year int;
+  next_seq bigint;
+begin
+  if new.request_code is null or btrim(new.request_code) = '' then
+    thai_year := extract(year from now())::int + 543;
+    next_seq := nextval('public.borrow_request_code_seq');
+    new.request_code := 'AV-' || thai_year::text || '-' || lpad(next_seq::text, 3, '0');
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_borrow_records_request_code on public.borrow_records;
+create trigger trg_borrow_records_request_code
+  before insert on public.borrow_records
+  for each row
+  execute function public.generate_borrow_request_code();
+
+-- Auto-increment equipment.borrow_count when a borrow request is approved (pending -> active)
+create or replace function public.increment_equipment_borrow_count()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if old.status = 'pending' and new.status = 'active' then
+    update public.equipment
+    set borrow_count = coalesce(borrow_count, 0) + 1
+    where id = new.equipment_id;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_borrow_records_increment_count on public.borrow_records;
+create trigger trg_borrow_records_increment_count
+  after update of status on public.borrow_records
+  for each row
+  execute function public.increment_equipment_borrow_count();
 
 -- Seed default categories
 insert into public.categories (category_name, description) values

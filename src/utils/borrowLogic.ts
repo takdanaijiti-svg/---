@@ -471,6 +471,8 @@ export function recordsToCsv(records: BorrowRecord[]): string {
     'วันที่คืนจริง',
     'สถานะ',
     'สภาพเมื่อคืน',
+    'หมายเหตุเจ้าหน้าที่',
+    'หมายเหตุผู้ยืม',
     'วัตถุประสงค์',
   ];
 
@@ -496,6 +498,8 @@ export function recordsToCsv(records: BorrowRecord[]): string {
       r.returnedDate ? formatThaiDate(r.returnedDate) : '-',
       statusLabels[r.status],
       r.returnCondition ?? '-',
+      r.returnNote ?? '-',
+      r.userReturnNote ?? '-',
       r.purpose,
     ]
       .map(escapeCsvCell)

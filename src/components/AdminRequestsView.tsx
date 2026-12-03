@@ -178,9 +178,17 @@ export function AdminRequestsView({
                   <div className="tabular-nums">
                     {formatThaiDate(rec.borrowDate)} – {formatThaiDate(rec.dueDate)}
                   </div>
-                  {isReturnPending && rec.userReturnNote && (
+                  {rec.userReturnNote && (
                     <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-800">
                       หมายเหตุผู้ยืม: {rec.userReturnNote}
+                    </div>
+                  )}
+                  {(rec.returnCondition || rec.returnNote) && (
+                    <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 space-y-0.5">
+                      {rec.returnCondition && (
+                        <div className="font-medium">สภาพ: {rec.returnCondition}</div>
+                      )}
+                      {rec.returnNote && <div>หมายเหตุเจ้าหน้าที่: {rec.returnNote}</div>}
                     </div>
                   )}
                 </div>
@@ -333,9 +341,26 @@ export function AdminRequestsView({
                             รับคืน
                           </button>
                         ) : (
-                          <span className="text-xs text-slate-400 truncate inline-block max-w-[130px] align-middle">
-                            {rec.returnCondition ?? rec.returnNote ?? '-'}
-                          </span>
+                          <div className="text-right text-xs text-slate-500 max-w-[200px] ml-auto space-y-0.5 whitespace-normal">
+                            {rec.returnCondition && (
+                              <div className="font-medium text-slate-700">
+                                {rec.returnCondition}
+                              </div>
+                            )}
+                            {rec.returnNote && (
+                              <div className="text-[11px] text-slate-500 truncate">
+                                เจ้าหน้าที่: {rec.returnNote}
+                              </div>
+                            )}
+                            {rec.userReturnNote && (
+                              <div className="text-[11px] text-indigo-700 truncate">
+                                ผู้ยืม: {rec.userReturnNote}
+                              </div>
+                            )}
+                            {!rec.returnCondition && !rec.returnNote && !rec.userReturnNote && (
+                              <span>-</span>
+                            )}
+                          </div>
                         )}
                       </td>
                     </tr>

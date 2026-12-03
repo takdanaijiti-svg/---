@@ -116,6 +116,26 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
               ยืม {formatThaiDate(rec.borrowDate)} · คืนจริง{' '}
               {rec.returnedDate ? formatThaiDate(rec.returnedDate) : '-'}
             </div>
+            {(rec.returnCondition || rec.returnNote || rec.userReturnNote) && (
+              <div className="pt-2 border-t border-slate-100 space-y-1 text-xs">
+                {rec.returnCondition && (
+                  <div className="font-medium text-slate-700">
+                    สภาพ: {rec.returnCondition}
+                  </div>
+                )}
+                {rec.returnNote && (
+                  <div className="text-slate-600">
+                    <span className="font-medium text-slate-700">เจ้าหน้าที่:</span>{' '}
+                    {rec.returnNote}
+                  </div>
+                )}
+                {rec.userReturnNote && (
+                  <div className="text-indigo-700">
+                    <span className="font-medium">ผู้ยืม:</span> {rec.userReturnNote}
+                  </div>
+                )}
+              </div>
+            )}
           </article>
         ))}
       </div>
@@ -168,10 +188,29 @@ export function AdminHistoryView({ records, todayIso }: AdminHistoryViewProps) {
                       overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
                     />
                   </td>
-                  <td className="py-3 px-3 text-xs text-slate-500 max-w-[160px]">
-                    <span className="line-clamp-2">
-                      {rec.returnCondition ?? rec.returnNote ?? '-'}
-                    </span>
+                  <td className="py-3 px-3 text-xs text-slate-500 max-w-[230px]">
+                    {rec.returnCondition || rec.returnNote || rec.userReturnNote ? (
+                      <div className="space-y-1">
+                        {rec.returnCondition && (
+                          <div className="font-medium text-slate-800">
+                            {rec.returnCondition}
+                          </div>
+                        )}
+                        {rec.returnNote && (
+                          <div className="text-[11px] text-slate-600 line-clamp-2">
+                            <span className="font-medium text-slate-700">เจ้าหน้าที่:</span>{' '}
+                            {rec.returnNote}
+                          </div>
+                        )}
+                        {rec.userReturnNote && (
+                          <div className="text-[11px] text-indigo-700 line-clamp-2">
+                            <span className="font-medium">ผู้ยืม:</span> {rec.userReturnNote}
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <span>-</span>
+                    )}
                   </td>
                 </tr>
               ))}
