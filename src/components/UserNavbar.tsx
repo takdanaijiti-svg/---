@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { UserAccount, UserRole, UserTab } from '../types/equipment';
+import { HospitalLogo } from './HospitalLogo';
 import { MobileBottomDock } from './MobileBottomDock';
 
 interface UserNavbarProps {
@@ -66,9 +67,7 @@ export function UserNavbar({
               onClick={() => onSelectTab('home')}
               className="flex items-center gap-3 text-left min-w-0 flex-1 group"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
-                <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
-              </span>
+              <HospitalLogo className="w-9 h-9" />
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight text-slate-900 truncate">
                   โสตทัศนศึกษา

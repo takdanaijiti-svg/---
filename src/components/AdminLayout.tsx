@@ -6,7 +6,6 @@ import {
   History,
   LayoutDashboard,
   LogOut,
-  Plus,
   RefreshCw,
   Settings,
   ShieldCheck,
@@ -14,6 +13,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AdminTab, UserAccount } from '../types/equipment';
+import { HospitalLogo } from './HospitalLogo';
 import { MobileBottomDock } from './MobileBottomDock';
 
 interface AdminLayoutProps {
@@ -116,9 +116,7 @@ export function AdminLayout({
               onClick={() => onSelectTab('overview')}
               className="flex items-center gap-3 text-left min-w-0 flex-1"
             >
-              <span className="w-9 h-9 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
-                <Plus className="w-5 h-5" strokeWidth={2.5} aria-hidden="true" />
-              </span>
+              <HospitalLogo className="w-9 h-9" />
               <div className="min-w-0">
                 <div className="text-sm font-bold tracking-tight text-slate-900 truncate">
                   โสตทัศนศึกษา
@@ -227,9 +225,7 @@ export function AdminLayout({
       {/* Mobile Top Header for Admin */}
       <header className="md:hidden bg-white border-b border-slate-200 px-4 h-14 flex items-center justify-between sticky top-0 z-30">
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="w-8 h-8 rounded-xl bg-[#0D7A6E] text-white flex items-center justify-center shrink-0">
-            <Plus className="w-4 h-4" strokeWidth={2.5} aria-hidden="true" />
-          </span>
+          <HospitalLogo className="w-8 h-8" />
           <div className="min-w-0">
             <div className="text-sm font-bold text-slate-900 truncate">ผู้ดูแลระบบโสตฯ</div>
           </div>

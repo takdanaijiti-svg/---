@@ -6,7 +6,6 @@ import {
   Eye,
   EyeOff,
   Loader2,
-  Plus,
   ShieldCheck,
   UserCheck,
   X,
@@ -26,6 +25,7 @@ import {
   validateLoginInput,
   validateRegisterInput,
 } from '../utils/borrowLogic';
+import { HospitalLogo } from './HospitalLogo';
 
 interface AuthViewProps {
   isSupabaseConfigured: boolean;
@@ -240,9 +240,7 @@ export function AuthView({
           <div className="hidden lg:flex lg:col-span-6 flex-col justify-between space-y-8 pr-6">
             <div className="space-y-5">
               <div className="inline-flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center">
-                  <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden="true" />
-                </div>
+                <HospitalLogo className="w-12 h-12" />
                 <span className="text-sm font-medium text-[#0D7A6E]">
                   งานโสตทัศนศึกษา · โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช
                 </span>
@@ -289,9 +287,7 @@ export function AuthView({
           {/* Mobile Header + Right Column Auth Card */}
           <div className="lg:col-span-6 w-full max-w-md mx-auto">
             <div className="lg:hidden flex flex-col items-center text-center mb-6">
-              <div className="w-12 h-12 rounded-2xl bg-[#E6F6F3] text-[#0D7A6E] flex items-center justify-center mb-4">
-                <Plus className="w-6 h-6" strokeWidth={2.5} aria-hidden="true" />
-              </div>
+              <HospitalLogo className="w-14 h-14 mb-4" />
               <h1 className="text-xl font-bold text-[#0F172A] leading-snug [text-wrap:balance]">
                 ระบบยืม-คืนอุปกรณ์โสตทัศนศึกษา
                 <br />

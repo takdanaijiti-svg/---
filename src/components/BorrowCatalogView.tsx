@@ -10,7 +10,6 @@ import {
 import {
   filterEquipment,
   formatThaiDate,
-  resolveDepartmentValue,
   validateBorrowForm,
 } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
@@ -48,25 +47,46 @@ export function BorrowCatalogView({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [equipmentQuery, setEquipmentQuery] = useState('');
 
-  const [usageLocation, setUsageLocation] = useState(HOSPITAL_LOCATIONS[0]);
-  const [customUsageLocation, setCustomUsageLocation] = useState('');
+  const [usageLocation, setUsageLocation] = useState('');
+  const [locationDropdownOpen, setLocationDropdownOpen] = useState(false);
   const [borrowDate, setBorrowDate] = useState(defaultBorrowDate);
   const [dueDate, setDueDate] = useState(defaultDueDate);
   const [purpose, setPurpose] = useState('');
   const [errors, setErrors] = useState<Record<string, string>>({});
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+  const locationDropdownRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  const presetLocations = useMemo(
+    () => HOSPITAL_LOCATIONS.filter((loc) => loc !== OTHER_LOCATION_OPTION),
+    []
+  );
+
+  const filteredLocations = useMemo(() => {
+    const q = usageLocation.trim().toLowerCase();
+    if (!q || presetLocations.some((loc) => loc.toLowerCase() === q)) {
+      return presetLocations;
+    }
+    return presetLocations.filter((loc) => loc.toLowerCase().includes(q));
+  }, [usageLocation, presetLocations]);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
         setDropdownOpen(false);
       }
+      if (
+        locationDropdownRef.current &&
+        !locationDropdownRef.current.contains(e.target as Node)
+      ) {
+        setLocationDropdownOpen(false);
+      }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setDropdownOpen(false);
+        setLocationDropdownOpen(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
@@ -133,11 +153,7 @@ export function BorrowCatalogView({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    const resolvedLocation = resolveDepartmentValue(
-      usageLocation,
-      customUsageLocation,
-      OTHER_LOCATION_OPTION
-    );
+    const resolvedLocation = usageLocation.trim();
     const validIds = selectedItems.map((item) => item.id);
 
     const validation = validateBorrowForm({
@@ -474,53 +490,127 @@ export function BorrowCatalogView({
           </h2>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Usage Location */}
-            <div>
+            {/* Usage Location (Editable Combobox: Pick Preset or Type Custom) */}
+            <div ref={locationDropdownRef} className="relative">
               <label
                 htmlFor="usage-location"
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
                 สถานที่ใช้งาน
               </label>
-              <select
-                id="usage-location"
-                value={usageLocation}
-                onChange={(e) => {
-                  setUsageLocation(e.target.value);
-                  if (e.target.value !== OTHER_LOCATION_OPTION) {
-                    setCustomUsageLocation('');
-                  }
-                  if (errors.usageLocation) {
-                    setErrors((prev) => {
-                      const next = { ...prev };
-                      delete next.usageLocation;
-                      return next;
-                    });
-                  }
-                }}
-                className={`w-full h-11 px-3.5 rounded-xl bg-white border text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
-                  errors.usageLocation ? 'border-rose-400' : 'border-slate-200'
-                }`}
-              >
-                {HOSPITAL_LOCATIONS.map((loc) => (
-                  <option key={loc} value={loc}>
-                    {loc}
-                  </option>
-                ))}
-              </select>
-              {usageLocation === OTHER_LOCATION_OPTION && (
+              <div className="relative">
                 <input
-                  id="custom-usage-location"
+                  id="usage-location"
                   type="text"
+                  role="combobox"
+                  aria-expanded={locationDropdownOpen}
+                  aria-controls="usage-location-listbox"
+                  aria-autocomplete="list"
                   autoComplete="off"
-                  value={customUsageLocation}
-                  onChange={(e) => setCustomUsageLocation(e.target.value)}
-                  placeholder="ระบุสถานที่ใช้งาน เช่น ลานกิจกรรมหน้าอาคาร"
-                  className={`mt-2 w-full h-11 px-3.5 rounded-xl bg-white border text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                  value={usageLocation}
+                  onFocus={() => setLocationDropdownOpen(true)}
+                  onChange={(e) => {
+                    setUsageLocation(e.target.value);
+                    setLocationDropdownOpen(true);
+                    if (errors.usageLocation) {
+                      setErrors((prev) => {
+                        const next = { ...prev };
+                        delete next.usageLocation;
+                        return next;
+                      });
+                    }
+                  }}
+                  placeholder="เลือกหรือพิมพ์สถานที่ใช้งาน..."
+                  className={`w-full h-11 pl-3.5 pr-16 rounded-xl bg-white border text-sm text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
                     errors.usageLocation ? 'border-rose-400' : 'border-slate-200'
                   }`}
                 />
-              )}
+                <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+                  {usageLocation && (
+                    <button
+                      type="button"
+                      aria-label="ล้างสถานที่ใช้งาน"
+                      onClick={() => {
+                        setUsageLocation('');
+                        setLocationDropdownOpen(true);
+                      }}
+                      className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+                    >
+                      <X className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    aria-label="แสดงรายการสถานที่แนะนำ"
+                    onClick={() => setLocationDropdownOpen((prev) => !prev)}
+                    className="w-7 h-7 rounded-lg flex items-center justify-center text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                  >
+                    <ChevronDown
+                      className={`w-4 h-4 transition-transform ${
+                        locationDropdownOpen ? 'rotate-180' : ''
+                      }`}
+                      aria-hidden="true"
+                    />
+                  </button>
+                </div>
+
+                {locationDropdownOpen && (
+                  <div
+                    id="usage-location-listbox"
+                    role="listbox"
+                    aria-label="รายการสถานที่ใช้งานแนะนำ"
+                    className="absolute left-0 right-0 mt-1.5 z-30 bg-white border border-slate-200 rounded-xl shadow-lg overflow-hidden"
+                  >
+                    <div className="max-h-56 overflow-y-auto divide-y divide-slate-100">
+                      {filteredLocations.length === 0 ? (
+                        <div className="px-3.5 py-3 text-xs text-slate-500">
+                          ไม่พบในรายการแนะนำ — สามารถใช้สถานที่{' '}
+                          <span className="font-semibold text-[#0D7A6E]">
+                            &quot;{usageLocation.trim()}&quot;
+                          </span>{' '}
+                          ที่พิมพ์ได้เลย
+                        </div>
+                      ) : (
+                        filteredLocations.map((loc) => {
+                          const isSelected = usageLocation.trim() === loc;
+                          return (
+                            <button
+                              key={loc}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              onClick={() => {
+                                setUsageLocation(loc);
+                                setLocationDropdownOpen(false);
+                                if (errors.usageLocation) {
+                                  setErrors((prev) => {
+                                    const next = { ...prev };
+                                    delete next.usageLocation;
+                                    return next;
+                                  });
+                                }
+                              }}
+                              className={`w-full px-3.5 py-2.5 text-left text-xs sm:text-sm flex items-center justify-between gap-2 transition-colors ${
+                                isSelected
+                                  ? 'bg-[#EFFAF7] text-[#0D7A6E] font-semibold'
+                                  : 'text-slate-700 hover:bg-slate-50'
+                              }`}
+                            >
+                              <span className="truncate">{loc}</span>
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-400 mt-1">
+                เลือกจากรายการ หรือพิมพ์ระบุสถานที่ใหม่ได้เองทันที
+              </p>
               {errors.usageLocation && (
                 <p className="text-xs text-rose-600 mt-1">{errors.usageLocation}</p>
               )}

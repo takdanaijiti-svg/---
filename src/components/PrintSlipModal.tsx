@@ -2,6 +2,7 @@ import React from 'react';
 import { Printer, X } from 'lucide-react';
 import { BorrowRecord, BorrowStatus } from '../types/equipment';
 import { formatThaiDate } from '../utils/borrowLogic';
+import { HospitalLogo } from './HospitalLogo';
 
 interface PrintSlipModalProps {
   record: BorrowRecord | null;
@@ -67,7 +68,8 @@ export function PrintSlipModal({ record, todayIso, onClose }: PrintSlipModalProp
         {/* Printable Official Document Sheet */}
         <div className="print-slip-sheet p-6 sm:p-8 bg-white text-slate-900 space-y-6 max-h-[80vh] overflow-y-auto">
           {/* Institutional Header */}
-          <div className="text-center border-b-2 border-slate-800 pb-4 space-y-1">
+          <div className="text-center border-b-2 border-slate-800 pb-4 space-y-1.5">
+            <HospitalLogo className="w-14 h-14 mx-auto" />
             <p className="text-xs font-semibold text-slate-600">
               กลุ่มงานเวชนิทัศน์และโสตทัศนศึกษา · โรงพยาบาลสมเด็จพระเจ้าตากสินมหาราช
             </p>
