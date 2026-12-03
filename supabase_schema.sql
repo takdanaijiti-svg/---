@@ -1,5 +1,5 @@
 -- Supabase Schema & RLS for ระบบยืม-คืนอุปกรณ์โสตทัศนศึกษา รพ.สมเด็จพระเจ้าตากสินมหาราช
--- Tables: users, categories, equipment, borrow_records
+-- Tables: users, categories, equipment, borrow_requests, borrow_request_items
 
 create extension if not exists pgcrypto;
 
@@ -45,31 +45,61 @@ create table if not exists public.equipment (
   storage_location text not null,
   status text not null default 'available' check (status in ('available', 'borrowed', 'maintenance', 'damaged')),
   borrow_count integer not null default 0,
+  description text not null default '',
+  accessories text not null default '',
   created_at timestamptz not null default now()
 );
 
--- 4. Borrow Records table
+alter table public.equipment add column if not exists description text not null default '';
+alter table public.equipment add column if not exists accessories text not null default '';
+
+-- 4. Borrow Requests (Master Header: 1 submission = 1 request_code AV-2569-XXX)
 create sequence if not exists public.borrow_request_code_seq start with 1;
 
-create table if not exists public.borrow_records (
+create table if not exists public.borrow_requests (
   id uuid primary key default gen_random_uuid(),
   request_code text unique,
   user_id uuid not null references public.users(id) on delete cascade,
-  equipment_id bigint not null references public.equipment(id) on delete restrict,
   location text not null,
   purpose text not null,
   borrow_date date not null,
   return_due_date date not null,
+  status text not null default 'pending' check (
+    status in ('pending', 'approved', 'partially_approved', 'dispatched', 'returned', 'rejected')
+  ),
+  approved_at date,
+  approved_by text,
+  dispatched_at date,
+  dispatched_by text,
   actual_return_date date,
-  status text not null default 'pending' check (status in ('pending', 'active', 'return_pending', 'returned', 'rejected')),
-  return_condition text,
-  user_return_note text,
-  admin_return_note text,
+  reject_reason text,
   created_at timestamptz not null default now()
 );
 
-alter table public.borrow_records add column if not exists user_return_note text;
-alter table public.borrow_records add column if not exists admin_return_note text;
+-- 5. Borrow Request Items (Child Equipment Lines inside 1 Borrow Request)
+create table if not exists public.borrow_request_items (
+  id uuid primary key default gen_random_uuid(),
+  request_id uuid not null references public.borrow_requests(id) on delete cascade,
+  equipment_id bigint not null references public.equipment(id) on delete restrict,
+  status text not null default 'pending' check (
+    status in ('pending', 'approved', 'dispatched', 'returned', 'rejected')
+  ),
+  approved_at date,
+  approved_by text,
+  reject_reason text,
+  dispatched_at date,
+  dispatched_by text,
+  actual_return_date date,
+  return_condition text,
+  admin_return_note text,
+  created_at timestamptz not null default now(),
+  unique (request_id, equipment_id)
+);
+
+create index if not exists idx_borrow_requests_user_id on public.borrow_requests(user_id);
+create index if not exists idx_borrow_requests_borrow_date on public.borrow_requests(borrow_date);
+create index if not exists idx_borrow_request_items_request_id on public.borrow_request_items(request_id);
+create index if not exists idx_borrow_request_items_equipment_status on public.borrow_request_items(equipment_id, status);
 
 -- Auto-generate unique request_code (e.g. AV-2569-001) when client sends NULL
 create or replace function public.generate_borrow_request_code()
@@ -91,21 +121,21 @@ begin
 end;
 $$;
 
-drop trigger if exists trg_borrow_records_request_code on public.borrow_records;
-create trigger trg_borrow_records_request_code
-  before insert on public.borrow_records
+drop trigger if exists trg_borrow_requests_request_code on public.borrow_requests;
+create trigger trg_borrow_requests_request_code
+  before insert on public.borrow_requests
   for each row
   execute function public.generate_borrow_request_code();
 
--- Auto-increment equipment.borrow_count when a borrow request is approved (pending -> active)
-create or replace function public.increment_equipment_borrow_count()
+-- Auto-increment equipment.borrow_count when an item is actually dispatched (approved/pending -> dispatched)
+create or replace function public.increment_equipment_borrow_count_v2()
 returns trigger
 language plpgsql
 security definer
 set search_path = public
 as $$
 begin
-  if old.status = 'pending' and new.status = 'active' then
+  if old.status <> 'dispatched' and new.status = 'dispatched' then
     update public.equipment
     set borrow_count = coalesce(borrow_count, 0) + 1
     where id = new.equipment_id;
@@ -114,11 +144,11 @@ begin
 end;
 $$;
 
-drop trigger if exists trg_borrow_records_increment_count on public.borrow_records;
-create trigger trg_borrow_records_increment_count
-  after update of status on public.borrow_records
+drop trigger if exists trg_borrow_request_items_increment_count on public.borrow_request_items;
+create trigger trg_borrow_request_items_increment_count
+  after update of status on public.borrow_request_items
   for each row
-  execute function public.increment_equipment_borrow_count();
+  execute function public.increment_equipment_borrow_count_v2();
 
 -- Seed default categories
 insert into public.categories (category_name, description) values
@@ -149,7 +179,8 @@ $$;
 alter table public.users enable row level security;
 alter table public.categories enable row level security;
 alter table public.equipment enable row level security;
-alter table public.borrow_records enable row level security;
+alter table public.borrow_requests enable row level security;
+alter table public.borrow_request_items enable row level security;
 
 -- Users RLS policies
 drop policy if exists "users_select_own_or_admin" on public.users;
@@ -209,35 +240,79 @@ create policy "equipment_admin_write"
   using (public.is_admin())
   with check (public.is_admin());
 
--- Borrow Records RLS policies
-drop policy if exists "borrow_records_select_own_or_admin" on public.borrow_records;
-create policy "borrow_records_select_own_or_admin"
-  on public.borrow_records for select
+-- Borrow Requests RLS policies
+drop policy if exists "borrow_requests_select_own_or_admin" on public.borrow_requests;
+create policy "borrow_requests_select_own_or_admin"
+  on public.borrow_requests for select
   to authenticated
   using (auth.uid() = user_id or public.is_admin());
 
-drop policy if exists "borrow_records_insert_own_pending" on public.borrow_records;
-create policy "borrow_records_insert_own_pending"
-  on public.borrow_records for insert
+drop policy if exists "borrow_requests_insert_own_pending" on public.borrow_requests;
+create policy "borrow_requests_insert_own_pending"
+  on public.borrow_requests for insert
   to authenticated
   with check (auth.uid() = user_id and status = 'pending');
 
-drop policy if exists "borrow_records_update_user_return_request" on public.borrow_records;
-create policy "borrow_records_update_user_return_request"
-  on public.borrow_records for update
-  to authenticated
-  using (auth.uid() = user_id and status = 'active')
-  with check (auth.uid() = user_id and status = 'return_pending');
-
-drop policy if exists "borrow_records_update_admin" on public.borrow_records;
-create policy "borrow_records_update_admin"
-  on public.borrow_records for update
+drop policy if exists "borrow_requests_update_admin" on public.borrow_requests;
+create policy "borrow_requests_update_admin"
+  on public.borrow_requests for update
   to authenticated
   using (public.is_admin())
   with check (public.is_admin());
 
-drop policy if exists "borrow_records_delete_own_pending_or_admin" on public.borrow_records;
-create policy "borrow_records_delete_own_pending_or_admin"
-  on public.borrow_records for delete
+drop policy if exists "borrow_requests_delete_own_pending_or_admin" on public.borrow_requests;
+create policy "borrow_requests_delete_own_pending_or_admin"
+  on public.borrow_requests for delete
   to authenticated
   using ((auth.uid() = user_id and status = 'pending') or public.is_admin());
+
+-- Borrow Request Items RLS policies
+drop policy if exists "borrow_request_items_select_own_or_admin" on public.borrow_request_items;
+create policy "borrow_request_items_select_own_or_admin"
+  on public.borrow_request_items for select
+  to authenticated
+  using (
+    public.is_admin()
+    or exists (
+      select 1 from public.borrow_requests r
+      where r.id = request_id and r.user_id = auth.uid()
+    )
+  );
+
+drop policy if exists "borrow_request_items_insert_own_pending" on public.borrow_request_items;
+create policy "borrow_request_items_insert_own_pending"
+  on public.borrow_request_items for insert
+  to authenticated
+  with check (
+    status = 'pending'
+    and exists (
+      select 1 from public.borrow_requests r
+      where r.id = request_id
+        and r.user_id = auth.uid()
+        and r.status = 'pending'
+    )
+  );
+
+drop policy if exists "borrow_request_items_update_admin" on public.borrow_request_items;
+create policy "borrow_request_items_update_admin"
+  on public.borrow_request_items for update
+  to authenticated
+  using (public.is_admin())
+  with check (public.is_admin());
+
+drop policy if exists "borrow_request_items_delete_own_pending_or_admin" on public.borrow_request_items;
+create policy "borrow_request_items_delete_own_pending_or_admin"
+  on public.borrow_request_items for delete
+  to authenticated
+  using (
+    public.is_admin()
+    or (
+      status = 'pending'
+      and exists (
+        select 1 from public.borrow_requests r
+        where r.id = request_id
+          and r.user_id = auth.uid()
+          and r.status = 'pending'
+      )
+    )
+  );

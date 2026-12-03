@@ -1,69 +1,106 @@
 import React, { useState } from 'react';
-import { Check, Printer, Search, X } from 'lucide-react';
-import { BorrowRecord, BorrowStatus } from '../types/equipment';
-import { filterRecords, formatThaiDate, isOverdue } from '../utils/borrowLogic';
+import {
+  AlertTriangle,
+  Calendar,
+  Check,
+  CheckCheck,
+  ChevronDown,
+  ChevronUp,
+  MapPin,
+  Package,
+  PackageCheck,
+  Phone,
+  Printer,
+  RotateCcw,
+  Search,
+  X,
+} from 'lucide-react';
+import {
+  BorrowItemStatus,
+  BorrowRequest,
+  BorrowRequestItem,
+  EquipmentItem,
+} from '../types/equipment';
+import {
+  checkEquipmentQueueConflict,
+  filterRequests,
+  formatThaiDate,
+  getRequestSummary,
+  isItemOverdue,
+  RequestFilterType,
+} from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
-import { BorrowStatusLabel } from './StatusBadge';
+import { BorrowItemStatusLabel, BorrowRequestStatusBadge } from './StatusBadge';
 
 interface AdminRequestsViewProps {
-  records: BorrowRecord[];
+  requests: BorrowRequest[];
+  equipment: EquipmentItem[];
   todayIso: string;
-  onApprove: (recordId: string) => void;
-  onReject: (recordId: string) => void;
-  onRequestReturn: (record: BorrowRecord) => void;
-  onPrintSlip?: (record: BorrowRecord) => void;
+  onApproveEntireRequest: (request: BorrowRequest) => void;
+  onApproveItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
+  onRequestRejectEntire: (request: BorrowRequest) => void;
+  onRequestRejectItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
+  onDispatchEntireRequest: (request: BorrowRequest) => void;
+  onDispatchItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
+  onRequestReturnItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
+  onPrintSlip?: (request: BorrowRequest) => void;
 }
 
-const FILTER_TABS: { id: BorrowStatus | 'all'; label: string }[] = [
+const FILTER_OPTIONS: { id: RequestFilterType; label: string }[] = [
   { id: 'all', label: 'ทั้งหมด' },
-  { id: BorrowStatus.RETURN_PENDING, label: 'รอตรวจรับคืน' },
-  { id: BorrowStatus.PENDING, label: 'รออนุมัติ' },
-  { id: BorrowStatus.ACTIVE, label: 'กำลังยืม' },
-  { id: BorrowStatus.RETURNED, label: 'คืนแล้ว' },
-  { id: BorrowStatus.REJECTED, label: 'ปฏิเสธ' },
+  { id: 'pending', label: 'รออนุมัติ' },
+  { id: 'approved', label: 'อนุมัติแล้ว · รอรับของ' },
+  { id: 'dispatched', label: 'จ่ายของแล้ว · กำลังยืม' },
+  { id: 'returned', label: 'คืนครบแล้ว' },
+  { id: 'rejected', label: 'มีรายการไม่อนุมัติ' },
 ];
 
 export function AdminRequestsView({
-  records,
+  requests,
+  equipment,
   todayIso,
-  onApprove,
-  onReject,
-  onRequestReturn,
+  onApproveEntireRequest,
+  onApproveItem,
+  onRequestRejectEntire,
+  onRequestRejectItem,
+  onDispatchEntireRequest,
+  onDispatchItem,
+  onRequestReturnItem,
   onPrintSlip,
 }: AdminRequestsViewProps) {
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<BorrowStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<RequestFilterType>('all');
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
-  const returnPendingCount = records.filter(
-    (r) => r.status === BorrowStatus.RETURN_PENDING
-  ).length;
-  const pendingBorrowCount = records.filter(
-    (r) => r.status === BorrowStatus.PENDING
-  ).length;
-
-  const baseFiltered = filterRecords(records, query, statusFilter);
+  const baseFiltered = filterRequests(requests, query, statusFilter, todayIso);
   const filtered =
     statusFilter === 'all'
       ? [...baseFiltered].sort((a, b) => {
-          const priority = (status: BorrowStatus) => {
-            if (status === BorrowStatus.RETURN_PENDING) return 0;
-            if (status === BorrowStatus.PENDING) return 1;
-            if (status === BorrowStatus.ACTIVE) return 2;
+          const sa = getRequestSummary(a, todayIso);
+          const sb = getRequestSummary(b, todayIso);
+          const priority = (s: ReturnType<typeof getRequestSummary>) => {
+            if (s.pending > 0) return 0;
+            if (s.approved > 0) return 1;
+            if (s.dispatched > 0) return 2;
             return 3;
           };
-          return priority(a.status) - priority(b.status);
+          return priority(sa) - priority(sb);
         })
       : baseFiltered;
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-            จัดการคำขอยืม-คืน
+            จัดการใบคำขอยืม-คืน
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            ตรวจสอบ อนุมัติคำขอเบิกอุปกรณ์ และตรวจรับอุปกรณ์ที่ผู้ยืมนำมาส่งคืน
+            อนุมัติทั้งใบหรือรายชิ้น ตรวจสอบคิวซ้อน ยืนยันการจ่ายของเมื่อผู้ยืมมารับ และบันทึกการรับคืนด้วยตนเอง
           </p>
         </div>
 
@@ -75,10 +112,10 @@ export function AdminRequestsView({
           <input
             type="search"
             autoComplete="off"
-            aria-label="ค้นหาคำขอยืม"
+            aria-label="ค้นหาใบคำขอยืม"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="ค้นหาชื่อผู้ยืม หน่วยงาน รหัส..."
+            placeholder="ค้นหาเลขที่ใบยืม ชื่อผู้ยืม อุปกรณ์..."
             className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
           />
         </div>
@@ -88,27 +125,20 @@ export function AdminRequestsView({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="w-full sm:w-64">
           <label htmlFor="admin-requests-status-filter" className="sr-only">
-            กรองคำขอตามสถานะ
+            กรองใบคำขอตามสถานะ
           </label>
           <select
             id="admin-requests-status-filter"
-            aria-label="กรองคำขอตามสถานะ"
+            aria-label="กรองใบคำขอตามสถานะ"
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as BorrowStatus | 'all')}
+            onChange={(e) => setStatusFilter(e.target.value as RequestFilterType)}
             className="w-full h-10 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
           >
-            {FILTER_TABS.map((tab) => {
-              const count =
-                tab.id === 'all'
-                  ? records.length
-                  : tab.id === BorrowStatus.RETURN_PENDING
-                    ? returnPendingCount
-                    : tab.id === BorrowStatus.PENDING
-                      ? pendingBorrowCount
-                      : records.filter((r) => r.status === tab.id).length;
+            {FILTER_OPTIONS.map((opt) => {
+              const count = filterRequests(requests, '', opt.id, todayIso).length;
               return (
-                <option key={tab.id} value={tab.id}>
-                  {tab.label} ({count})
+                <option key={opt.id} value={opt.id}>
+                  {opt.label} ({count})
                 </option>
               );
             })}
@@ -116,273 +146,325 @@ export function AdminRequestsView({
         </div>
 
         <span className="text-xs text-slate-500 tabular-nums">
-          แสดง {filtered.length} จาก {records.length} รายการ
+          แสดง {filtered.length} จาก {requests.length} ใบคำขอ
         </span>
       </div>
 
-      {/* Mobile Cards */}
-      <div className="md:hidden space-y-3">
-        {filtered.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
-            ไม่พบคำขอที่ตรงกับเงื่อนไข
-          </div>
-        ) : (
-          filtered.map((rec) => {
-            const isReturnPending = rec.status === BorrowStatus.RETURN_PENDING;
+      {/* Grouped Request Cards (1 Borrow Request = 1 Card with Expandable Sub-Items) */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center text-sm text-slate-500">
+          ไม่พบใบคำขอที่ตรงกับเงื่อนไข
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {filtered.map((req) => {
+            const summary = getRequestSummary(req, todayIso);
+            // Default expanded for active/pending requests so admins can inspect sub-items rapidly; toggleable
+            const isExpanded = expandedIds[req.id] ?? !summary.isCompleted;
+
+            const pendingConflictCount = req.items
+              .filter((i) => i.status === BorrowItemStatus.PENDING)
+              .filter(
+                (i) =>
+                  checkEquipmentQueueConflict(
+                    equipment,
+                    requests,
+                    i.equipmentId,
+                    req.borrowDate,
+                    req.dueDate,
+                    i.id
+                  ).hasConflict
+              ).length;
+
+            const approvedConflictCount = req.items
+              .filter((i) => i.status === BorrowItemStatus.APPROVED)
+              .filter(
+                (i) =>
+                  checkEquipmentQueueConflict(
+                    equipment,
+                    requests,
+                    i.equipmentId,
+                    req.borrowDate,
+                    req.dueDate,
+                    i.id
+                  ).hasConflict
+              ).length;
+
             return (
               <article
-                key={rec.id}
-                className={`rounded-2xl p-4 space-y-3 border ${
-                  isReturnPending
-                    ? 'bg-indigo-50/40 border-indigo-200'
-                    : 'bg-white border-slate-200'
+                key={req.id}
+                className={`rounded-2xl border p-4 sm:p-5 space-y-4 transition-colors ${
+                  summary.hasOverdue
+                    ? 'bg-rose-50/35 border-rose-200'
+                    : summary.pending > 0
+                      ? 'bg-white border-sky-200'
+                      : summary.approved > 0
+                        ? 'bg-indigo-50/25 border-indigo-200'
+                        : 'bg-white border-slate-200'
                 }`}
               >
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <EquipmentIcon category={rec.equipmentCategory} size="sm" />
-                    <div className="min-w-0">
-                      <h2 className="text-sm font-bold text-slate-900 truncate">
-                        {rec.equipmentName}
-                      </h2>
-                      <p className="text-xs text-slate-500 font-mono tabular-nums">
-                        {rec.requestCode} · {rec.equipmentCode}
-                      </p>
+                {/* Top Request Summary Row */}
+                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+                  <div className="space-y-2 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-sm sm:text-base font-bold text-slate-900 tabular-nums">
+                        {req.requestCode}
+                      </span>
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-semibold tabular-nums">
+                        <Package className="w-3.5 h-3.5 text-[#0D7A6E]" aria-hidden="true" />
+                        {summary.total} รายการ
+                      </span>
+                      <BorrowRequestStatusBadge
+                        status={summary.status}
+                        text={summary.statusText}
+                        overdue={summary.hasOverdue}
+                      />
                     </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1.5 text-xs text-slate-600">
+                      <div className="font-semibold text-slate-900 truncate">
+                        {req.borrowerName}{' '}
+                        <span className="font-normal text-slate-500">({req.department})</span>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 tabular-nums">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <span>{req.phone}</span>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 min-w-0">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <span className="truncate">{req.usageLocation}</span>
+                      </div>
+                      <div className="inline-flex items-center gap-1.5 tabular-nums sm:col-span-2 lg:col-span-3">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
+                        <span>
+                          ขอยืม {formatThaiDate(req.borrowDate)} · กำหนดคืน{' '}
+                          <strong className={summary.hasOverdue ? 'text-rose-700' : 'text-slate-800'}>
+                            {formatThaiDate(req.dueDate)}
+                          </strong>
+                          {summary.approvedDate && ` · อนุมัติ ${formatThaiDate(summary.approvedDate)}`}
+                          {summary.dispatchedDate &&
+                            ` · รับของ ${formatThaiDate(summary.dispatchedDate)}`}
+                          {summary.returnedDate && ` · คืนจริง ${formatThaiDate(summary.returnedDate)}`}
+                        </span>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-slate-500">
+                      <span className="font-medium text-slate-700">วัตถุประสงค์:</span>{' '}
+                      {req.purpose}
+                    </p>
                   </div>
-                  <BorrowStatusLabel
-                    status={rec.status}
-                    overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
-                  />
+
+                  {/* Request-Level Actions */}
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {summary.pending > 0 && (
+                      <>
+                        <button
+                          type="button"
+                          disabled={pendingConflictCount > 0}
+                          title={
+                            pendingConflictCount > 0
+                              ? 'มีอุปกรณ์บางรายการไม่ว่างหรือคิวซ้อน กรุณาอนุมัติแยกเป็นรายชิ้น'
+                              : 'อนุมัติรายการที่รอทั้งหมดในใบนี้'
+                          }
+                          onClick={() => onApproveEntireRequest(req)}
+                          className="h-9 px-3.5 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        >
+                          <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                          อนุมัติทั้งใบ ({summary.pending})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onRequestRejectEntire(req)}
+                          className="h-9 px-3 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                        >
+                          <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          ไม่อนุมัติทั้งใบ
+                        </button>
+                      </>
+                    )}
+
+                    {summary.approved > 0 && (
+                      <button
+                        type="button"
+                        disabled={approvedConflictCount > 0}
+                        title={
+                          approvedConflictCount > 0
+                            ? 'มีอุปกรณ์บางรายการไม่ว่างในคลัง กรุณาจ่ายของแยกเป็นรายชิ้น'
+                            : 'ยืนยันจ่ายของทั้งหมดที่อนุมัติแล้ว'
+                        }
+                        onClick={() => onDispatchEntireRequest(req)}
+                        className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <PackageCheck className="w-4 h-4" aria-hidden="true" />
+                        จ่ายของแล้วทั้งใบ ({summary.approved})
+                      </button>
+                    )}
+
+                    {onPrintSlip && (
+                      <button
+                        type="button"
+                        onClick={() => onPrintSlip(req)}
+                        aria-label={`พิมพ์ใบยืม ${req.requestCode}`}
+                        className="h-9 px-3 rounded-xl border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-xs font-semibold text-slate-600 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                      >
+                        <Printer className="w-3.5 h-3.5" aria-hidden="true" />
+                        พิมพ์ใบยืม
+                      </button>
+                    )}
+                  </div>
                 </div>
 
-                <div className="text-xs text-slate-600 space-y-1 pt-2 border-t border-slate-100">
-                  <div className="font-semibold text-slate-800">
-                    {rec.borrowerName} ({rec.department})
-                  </div>
-                  <div>สถานที่: {rec.usageLocation}</div>
-                  <div className="tabular-nums">
-                    {formatThaiDate(rec.borrowDate)} – {formatThaiDate(rec.dueDate)}
-                  </div>
-                  {rec.userReturnNote && (
-                    <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-white border border-indigo-200 text-indigo-800">
-                      หมายเหตุผู้ยืม: {rec.userReturnNote}
-                    </div>
-                  )}
-                  {(rec.returnCondition || rec.returnNote) && (
-                    <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-slate-700 space-y-0.5">
-                      {rec.returnCondition && (
-                        <div className="font-medium">สภาพ: {rec.returnCondition}</div>
-                      )}
-                      {rec.returnNote && <div>หมายเหตุเจ้าหน้าที่: {rec.returnNote}</div>}
-                    </div>
-                  )}
-                </div>
-
-                {rec.status === BorrowStatus.PENDING && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => onReject(rec.id)}
-                      className="h-9 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600"
-                    >
-                      ไม่อนุมัติ
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onApprove(rec.id)}
-                      className="h-9 rounded-xl bg-[#0D7A6E] text-white text-xs font-semibold"
-                    >
-                      อนุมัติ
-                    </button>
-                  </div>
-                )}
-
-                {isReturnPending && (
+                {/* Expandable Sub-Items Table/List */}
+                <div className="pt-2.5 border-t border-slate-200/70">
                   <button
                     type="button"
-                    onClick={() => onRequestReturn(rec)}
-                    className="w-full h-9 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold transition-colors"
+                    onClick={() => toggleExpand(req.id)}
+                    aria-expanded={isExpanded}
+                    className="w-full flex items-center justify-between gap-2 text-xs font-semibold text-[#0D7A6E] hover:text-[#0A6359] py-1"
                   >
-                    ยืนยันรับคืน
+                    <span>
+                      {isExpanded
+                        ? `ซ่อนรายการอุปกรณ์ย่อย (${summary.total} ชิ้น)`
+                        : `ดูและจัดการอุปกรณ์รายชิ้น (${summary.total} ชิ้น)`}
+                    </span>
+                    {isExpanded ? (
+                      <ChevronUp className="w-4 h-4" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="w-4 h-4" aria-hidden="true" />
+                    )}
                   </button>
-                )}
 
-                {rec.status === BorrowStatus.ACTIVE && (
-                  <button
-                    type="button"
-                    onClick={() => onRequestReturn(rec)}
-                    className="w-full h-9 rounded-xl bg-[#EFFAF7] border border-[#B5E5DA] text-xs font-semibold text-[#0D7A6E]"
-                  >
-                    รับคืนอุปกรณ์
-                  </button>
-                )}
+                  {isExpanded && (
+                    <div className="mt-3 space-y-2.5">
+                      {req.items.map((item, idx) => {
+                        const itemOverdue = isItemOverdue(req.dueDate, item.status, todayIso);
+                        const needsConflictCheck =
+                          item.status === BorrowItemStatus.PENDING ||
+                          item.status === BorrowItemStatus.APPROVED;
+                        const conflict = needsConflictCheck
+                          ? checkEquipmentQueueConflict(
+                              equipment,
+                              requests,
+                              item.equipmentId,
+                              req.borrowDate,
+                              req.dueDate,
+                              item.id
+                            )
+                          : { hasConflict: false };
 
-                {onPrintSlip && (
-                  <button
-                    type="button"
-                    onClick={() => onPrintSlip(rec)}
-                    aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
-                    className="w-full h-9 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                    พิมพ์ใบยืม-คืน
-                  </button>
-                )}
-              </article>
-            );
-          })
-        )}
-      </div>
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-3.5 rounded-xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+                              conflict.hasConflict
+                                ? 'bg-rose-50/50 border-rose-200'
+                                : 'bg-slate-50/70 border-slate-200/90'
+                            }`}
+                          >
+                            <div className="flex items-start gap-3 min-w-0 flex-1">
+                              <span className="text-xs font-bold text-slate-400 tabular-nums pt-1 w-4 shrink-0">
+                                {idx + 1}.
+                              </span>
+                              <EquipmentIcon category={item.equipmentCategory} size="sm" />
+                              <div className="min-w-0 space-y-1 flex-1">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-xs sm:text-sm font-semibold text-slate-900">
+                                    {item.equipmentName}
+                                  </span>
+                                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
+                                    {item.equipmentCode}
+                                  </span>
+                                  <BorrowItemStatusLabel
+                                    status={item.status}
+                                    overdue={itemOverdue}
+                                  />
+                                </div>
 
-      {/* Desktop Full-Screen Table */}
-      <div className="hidden md:block bg-white border border-slate-200 rounded-2xl overflow-hidden">
-        {filtered.length === 0 ? (
-          <div className="p-10 text-center text-sm text-slate-500">
-            ไม่พบคำขอที่ตรงกับเงื่อนไข
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                  <th className="py-3 px-3 whitespace-nowrap">รหัสคำขอ</th>
-                  <th className="py-3 px-3">อุปกรณ์</th>
-                  <th className="py-3 px-3">ผู้ยืม / หน่วยงาน</th>
-                  <th className="py-3 px-3">สถานที่และวัตถุประสงค์</th>
-                  <th className="py-3 px-3 whitespace-nowrap">ช่วงเวลาใช้งาน</th>
-                  <th className="py-3 px-3 whitespace-nowrap">สถานะ</th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">การดำเนินการ</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 text-[13px]">
-                {filtered.map((rec) => {
-                  const overdue = isOverdue(rec.dueDate, rec.status, todayIso);
-                  const isReturnPending = rec.status === BorrowStatus.RETURN_PENDING;
-                  return (
-                    <tr
-                      key={rec.id}
-                      className={`transition-colors ${
-                        isReturnPending
-                          ? 'bg-indigo-50/50 hover:bg-indigo-50/80'
-                          : 'hover:bg-slate-50/60'
-                      }`}
-                    >
-                      <td className="py-3 px-3 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        {rec.requestCode}
-                      </td>
-                      <td className="py-3 px-3 min-w-[175px]">
-                        <div className="font-semibold text-slate-900">{rec.equipmentName}</div>
-                        <div className="text-[11px] text-slate-400 tabular-nums">
-                          รหัส {rec.equipmentCode}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 min-w-[185px]">
-                        <div className="font-medium text-slate-900">{rec.borrowerName}</div>
-                        <div className="text-[11px] text-slate-500">
-                          {rec.department} · {rec.phone}
-                        </div>
-                      </td>
-                      <td className="py-3 px-3 text-xs text-slate-600 max-w-[220px]">
-                        <div className="font-medium text-slate-800 truncate">
-                          {rec.usageLocation}
-                        </div>
-                        <div className="text-slate-400 truncate mt-0.5">{rec.purpose}</div>
-                        {isReturnPending && rec.userReturnNote && (
-                          <div className="text-[11px] text-indigo-700 truncate mt-0.5">
-                            ผู้ยืมแจ้ง: {rec.userReturnNote}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                        <div>ยืม: {formatThaiDate(rec.borrowDate)}</div>
-                        <div>คืน: {formatThaiDate(rec.dueDate)}</div>
-                      </td>
-                      <td className="py-3 px-3 whitespace-nowrap">
-                        <BorrowStatusLabel status={rec.status} overdue={overdue} />
-                      </td>
-                      <td className="py-3 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {rec.status === BorrowStatus.PENDING ? (
-                            <>
-                              <button
-                                type="button"
-                                aria-label={`อนุมัติ ${rec.requestCode}`}
-                                onClick={() => onApprove(rec.id)}
-                                className="h-8 px-2.5 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center gap-1"
-                              >
-                                <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                อนุมัติ
-                              </button>
-                              <button
-                                type="button"
-                                aria-label={`ปฏิเสธ ${rec.requestCode}`}
-                                onClick={() => onReject(rec.id)}
-                                className="h-8 px-2 rounded-lg border border-slate-200 hover:bg-rose-50 hover:text-rose-700 text-xs font-medium text-slate-600 inline-flex items-center gap-1"
-                              >
-                                <X className="w-3.5 h-3.5" aria-hidden="true" />
-                              </button>
-                            </>
-                          ) : isReturnPending ? (
-                            <button
-                              type="button"
-                              onClick={() => onRequestReturn(rec)}
-                              className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold transition-colors"
-                            >
-                              ยืนยันรับคืน
-                            </button>
-                          ) : rec.status === BorrowStatus.ACTIVE ? (
-                            <button
-                              type="button"
-                              onClick={() => onRequestReturn(rec)}
-                              className="h-8 px-3 rounded-lg bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] transition-colors"
-                            >
-                              รับคืน
-                            </button>
-                          ) : (
-                            <div className="text-right text-xs text-slate-500 max-w-[180px] space-y-0.5 whitespace-normal mr-1">
-                              {rec.returnCondition && (
-                                <div className="font-medium text-slate-700">
-                                  {rec.returnCondition}
-                                </div>
+                                {conflict.hasConflict && conflict.reason && (
+                                  <div className="inline-flex items-start gap-1.5 text-[11px] font-medium text-rose-700 bg-white px-2.5 py-1 rounded-lg border border-rose-200">
+                                    <AlertTriangle
+                                      className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                                      aria-hidden="true"
+                                    />
+                                    <span>{conflict.reason}</span>
+                                  </div>
+                                )}
+
+                                {item.status === BorrowItemStatus.REJECTED && item.rejectReason && (
+                                  <div className="text-xs text-rose-700">
+                                    เหตุผลไม่อนุมัติ: {item.rejectReason}
+                                  </div>
+                                )}
+
+                                {item.status === BorrowItemStatus.RETURNED && (
+                                  <div className="text-xs text-emerald-800 tabular-nums">
+                                    คืนจริงเมื่อ {formatThaiDate(item.returnedDate)} · สภาพ:{' '}
+                                    <strong>{item.returnCondition ?? '-'}</strong>
+                                    {item.returnNote ? ` · ${item.returnNote}` : ''}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Item-Level 4-Step Action Buttons */}
+                            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
+                              {item.status === BorrowItemStatus.PENDING && (
+                                <>
+                                  <button
+                                    type="button"
+                                    disabled={conflict.hasConflict}
+                                    onClick={() => onApproveItem(req, item)}
+                                    className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                    อนุมัติ
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onRequestRejectItem(req, item)}
+                                    className="h-8 px-2.5 rounded-lg border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 inline-flex items-center gap-1 transition-colors"
+                                  >
+                                    <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                    ไม่อนุมัติ
+                                  </button>
+                                </>
                               )}
-                              {rec.returnNote && (
-                                <div className="text-[11px] text-slate-500 truncate">
-                                  เจ้าหน้าที่: {rec.returnNote}
-                                </div>
+
+                              {item.status === BorrowItemStatus.APPROVED && (
+                                <button
+                                  type="button"
+                                  disabled={conflict.hasConflict}
+                                  onClick={() => onDispatchItem(req, item)}
+                                  className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                                >
+                                  <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                  จ่ายของแล้ว
+                                </button>
                               )}
-                              {rec.userReturnNote && (
-                                <div className="text-[11px] text-indigo-700 truncate">
-                                  ผู้ยืม: {rec.userReturnNote}
-                                </div>
-                              )}
-                              {!rec.returnCondition && !rec.returnNote && !rec.userReturnNote && (
-                                <span>-</span>
+
+                              {item.status === BorrowItemStatus.DISPATCHED && (
+                                <button
+                                  type="button"
+                                  onClick={() => onRequestReturnItem(req, item)}
+                                  className="h-8 px-3 rounded-lg bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] inline-flex items-center gap-1.5 transition-colors"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                                  รับคืนของ
+                                </button>
                               )}
                             </div>
-                          )}
-
-                          {onPrintSlip && (
-                            <button
-                              type="button"
-                              onClick={() => onPrintSlip(rec)}
-                              aria-label={`พิมพ์ใบยืม ${rec.requestCode}`}
-                              title="พิมพ์ใบยืม-คืน"
-                              className="w-8 h-8 rounded-lg border border-slate-200 bg-white hover:bg-[#EFFAF7] hover:border-[#B5E5DA] hover:text-[#0D7A6E] text-slate-500 inline-flex items-center justify-center transition-colors shrink-0"
-                            >
-                              <Printer className="w-3.5 h-3.5" aria-hidden="true" />
-                            </button>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

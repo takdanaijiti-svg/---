@@ -1,7 +1,9 @@
 import {
   AppState,
-  BorrowRecord,
-  BorrowStatus,
+  BorrowItemStatus,
+  BorrowRequest,
+  BorrowRequestItem,
+  BorrowRequestStatus,
   CategoryItem,
   EquipmentCategory,
   EquipmentItem,
@@ -26,26 +28,63 @@ const THAI_MONTHS_SHORT = [
   'ธ.ค.',
 ];
 
-export function formatThaiDate(isoDate: string): string {
-  if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) {
-    return isoDate || '-';
-  }
-  const [yearStr, monthStr, dayStr] = isoDate.split('-');
+export function normalizeIsoDate(raw?: string | null): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = String(raw).trim();
+  const match = trimmed.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : undefined;
+}
+
+export function formatThaiDate(isoDate?: string | null): string {
+  const clean = normalizeIsoDate(isoDate);
+  if (!clean) return '-';
+  const [yearStr, monthStr, dayStr] = clean.split('-');
   const year = Number(yearStr);
   const monthIdx = Number(monthStr) - 1;
   const day = Number(dayStr);
 
   if (monthIdx < 0 || monthIdx > 11 || Number.isNaN(day) || Number.isNaN(year)) {
-    return isoDate;
+    return clean;
   }
 
   const buddhistYear = year + 543;
   return `${day} ${THAI_MONTHS_SHORT[monthIdx]} ${buddhistYear}`;
 }
 
-export function isOverdue(dueDate: string, status: BorrowStatus, todayIso: string): boolean {
-  if (status !== BorrowStatus.ACTIVE && status !== BorrowStatus.RETURN_PENDING) return false;
-  return dueDate < todayIso;
+export function isItemOverdue(
+  dueDate: string,
+  status: BorrowItemStatus,
+  todayIso: string
+): boolean {
+  if (status !== BorrowItemStatus.DISPATCHED) return false;
+  const cleanDue = normalizeIsoDate(dueDate);
+  const cleanToday = normalizeIsoDate(todayIso);
+  if (!cleanDue || !cleanToday) return false;
+  return cleanDue < cleanToday;
+}
+
+export function diffIsoDays(dueDateIso: string, todayIso: string): number | null {
+  const cleanDue = normalizeIsoDate(dueDateIso);
+  const cleanToday = normalizeIsoDate(todayIso);
+  if (!cleanDue || !cleanToday) return null;
+  const dueMs = Date.parse(`${cleanDue}T00:00:00Z`);
+  const todayMs = Date.parse(`${cleanToday}T00:00:00Z`);
+  if (Number.isNaN(dueMs) || Number.isNaN(todayMs)) return null;
+  return Math.round((dueMs - todayMs) / 86400000);
+}
+
+export function datesOverlap(
+  startA: string,
+  endA: string,
+  startB: string,
+  endB: string
+): boolean {
+  const a1 = normalizeIsoDate(startA);
+  const a2 = normalizeIsoDate(endA);
+  const b1 = normalizeIsoDate(startB);
+  const b2 = normalizeIsoDate(endB);
+  if (!a1 || !a2 || !b1 || !b2) return false;
+  return a1 <= b2 && a2 >= b1;
 }
 
 export interface ValidationResult {
@@ -132,6 +171,7 @@ export function validateRegisterInput(input: {
   name: string;
   email: string;
   password: string;
+  confirmPassword: string;
   department: string;
   customDepartment?: string;
   phone: string;
@@ -152,6 +192,12 @@ export function validateRegisterInput(input: {
   if (!pwCheck.isValid) {
     errors.password =
       'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร ประกอบด้วยตัวพิมพ์ใหญ่ ตัวพิมพ์เล็ก และตัวเลข';
+  }
+
+  if (!input.confirmPassword) {
+    errors.confirmPassword = 'กรุณายืนยันรหัสผ่านอีกครั้ง';
+  } else if (input.password !== input.confirmPassword) {
+    errors.confirmPassword = 'รหัสผ่านและยืนยันรหัสผ่านไม่ตรงกัน';
   }
 
   const resolvedDept = resolveDepartmentValue(
@@ -180,19 +226,22 @@ export function validateBorrowForm(input: {
   dueDate: string;
   purpose: string;
   selectedEquipmentIds: string[];
+  todayIso?: string;
 }): ValidationResult {
   const errors: Record<string, string> = {};
   if (!input.usageLocation.trim()) {
-    errors.usageLocation = 'กรุณาเลือกสถานที่ใช้งาน';
+    errors.usageLocation = 'กรุณาระบุสถานที่ใช้งาน';
   }
   if (!input.borrowDate) {
     errors.borrowDate = 'กรุณาระบุวันที่ยืม';
+  } else if (input.todayIso && input.borrowDate < input.todayIso) {
+    errors.borrowDate = 'ไม่สามารถเลือกวันที่ยืมย้อนหลังได้';
   }
   if (!input.dueDate) {
-    errors.dueDate = 'กรุณาระบุกำหนดคืน';
+    errors.dueDate = 'กรุณาระบุกำหนดวันคืน';
   }
   if (input.borrowDate && input.dueDate && input.dueDate < input.borrowDate) {
-    errors.dueDate = 'กำหนดคืนต้องไม่เร็วกว่าวันที่ยืม';
+    errors.dueDate = 'กำหนดวันคืนต้องไม่เร็วกว่าวันที่ยืม';
   }
   if (!input.purpose.trim() || input.purpose.trim().length < 4) {
     errors.purpose = 'กรุณาระบุวัตถุประสงค์การใช้งาน';
@@ -245,74 +294,346 @@ export function filterEquipment(
   });
 }
 
-export function filterRecords(
-  records: BorrowRecord[],
+export function deriveRequestStatus(items: BorrowRequestItem[]): BorrowRequestStatus {
+  if (items.length === 0) return BorrowRequestStatus.PENDING;
+
+  const total = items.length;
+  const pending = items.filter((i) => i.status === BorrowItemStatus.PENDING).length;
+  const approved = items.filter((i) => i.status === BorrowItemStatus.APPROVED).length;
+  const dispatched = items.filter((i) => i.status === BorrowItemStatus.DISPATCHED).length;
+  const returned = items.filter((i) => i.status === BorrowItemStatus.RETURNED).length;
+  const rejected = items.filter((i) => i.status === BorrowItemStatus.REJECTED).length;
+
+  if (rejected === total) return BorrowRequestStatus.REJECTED;
+  if (pending === 0 && approved === 0 && dispatched === 0 && returned > 0) {
+    return BorrowRequestStatus.RETURNED;
+  }
+  if (dispatched > 0) return BorrowRequestStatus.DISPATCHED;
+  if (approved > 0 && (pending > 0 || rejected > 0 || returned > 0)) {
+    return BorrowRequestStatus.PARTIALLY_APPROVED;
+  }
+  if (approved === total) return BorrowRequestStatus.APPROVED;
+  if (pending > 0 && (rejected > 0 || returned > 0)) {
+    return BorrowRequestStatus.PARTIALLY_APPROVED;
+  }
+  return BorrowRequestStatus.PENDING;
+}
+
+export interface RequestSummary {
+  total: number;
+  pending: number;
+  approved: number;
+  dispatched: number;
+  returned: number;
+  rejected: number;
+  approvedOrFurther: number;
+  status: BorrowRequestStatus;
+  statusText: string;
+  isCompleted: boolean;
+  canUserCancel: boolean;
+  hasOverdue: boolean;
+  approvedDate?: string;
+  dispatchedDate?: string;
+  returnedDate?: string;
+}
+
+function pickEarliestDate(dates: (string | undefined)[]): string | undefined {
+  const valid = dates
+    .map((d) => normalizeIsoDate(d))
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  return valid[0];
+}
+
+function pickLatestDate(dates: (string | undefined)[]): string | undefined {
+  const valid = dates
+    .map((d) => normalizeIsoDate(d))
+    .filter((d): d is string => Boolean(d))
+    .sort();
+  return valid[valid.length - 1];
+}
+
+export function getRequestSummary(
+  request: BorrowRequest,
+  todayIso: string
+): RequestSummary {
+  const items = request.items;
+  const total = items.length;
+  const pending = items.filter((i) => i.status === BorrowItemStatus.PENDING).length;
+  const approved = items.filter((i) => i.status === BorrowItemStatus.APPROVED).length;
+  const dispatched = items.filter((i) => i.status === BorrowItemStatus.DISPATCHED).length;
+  const returned = items.filter((i) => i.status === BorrowItemStatus.RETURNED).length;
+  const rejected = items.filter((i) => i.status === BorrowItemStatus.REJECTED).length;
+  const approvedOrFurther = approved + dispatched + returned;
+
+  const status = deriveRequestStatus(items);
+  const isCompleted = total > 0 && pending === 0 && approved === 0 && dispatched === 0;
+  const canUserCancel = total > 0 && pending === total;
+  const hasOverdue = items.some((i) => isItemOverdue(request.dueDate, i.status, todayIso));
+
+  let statusText = 'รออนุมัติ';
+  if (total === 0) {
+    statusText = 'ไม่มีรายการอุปกรณ์';
+  } else if (rejected === total) {
+    statusText = 'ไม่อนุมัติทั้งใบ';
+  } else if (isCompleted) {
+    statusText =
+      rejected > 0
+        ? `คืนครบแล้ว ${returned}/${total} ชิ้น (ไม่อนุมัติ ${rejected} ชิ้น)`
+        : `คืนครบแล้ว (${returned}/${total} ชิ้น)`;
+  } else if (dispatched > 0) {
+    const parts: string[] = [];
+    if (approved > 0) parts.push(`รอรับ ${approved}`);
+    if (pending > 0) parts.push(`รออนุมัติ ${pending}`);
+    if (returned > 0) parts.push(`คืนแล้ว ${returned}`);
+    if (rejected > 0) parts.push(`ไม่อนุมัติ ${rejected}`);
+    const prefix = hasOverdue ? 'เกินกำหนดคืน' : 'กำลังยืม';
+    statusText =
+      parts.length > 0
+        ? `${prefix} ${dispatched}/${total} ชิ้น (${parts.join(', ')})`
+        : `${prefix} ${dispatched}/${total} ชิ้น`;
+  } else if (approved > 0 && pending > 0) {
+    statusText = `อนุมัติแล้ว ${approved}/${total} ชิ้น (รออนุมัติ ${pending} ชิ้น)`;
+  } else if (approved > 0 && rejected > 0) {
+    statusText = `อนุมัติแล้ว ${approved}/${total} ชิ้น (ไม่อนุมัติ ${rejected} ชิ้น) · รอรับของ`;
+  } else if (approved === total) {
+    statusText = `อนุมัติแล้ว · รอรับของ (${approved}/${total} ชิ้น)`;
+  } else if (pending > 0 && rejected > 0) {
+    statusText = `รออนุมัติ ${pending}/${total} ชิ้น (ไม่อนุมัติ ${rejected} ชิ้น)`;
+  } else {
+    statusText = `รออนุมัติ (${pending} ชิ้น)`;
+  }
+
+  const approvedDate =
+    pickEarliestDate(items.map((i) => i.approvedDate)) ??
+    normalizeIsoDate(request.approvedDate);
+  const dispatchedDate =
+    pickEarliestDate(items.map((i) => i.dispatchedDate)) ??
+    normalizeIsoDate(request.dispatchedDate);
+  const returnedDate = isCompleted
+    ? pickLatestDate(items.map((i) => i.returnedDate)) ??
+      normalizeIsoDate(request.returnedDate)
+    : undefined;
+
+  return {
+    total,
+    pending,
+    approved,
+    dispatched,
+    returned,
+    rejected,
+    approvedOrFurther,
+    status,
+    statusText,
+    isCompleted,
+    canUserCancel,
+    hasOverdue,
+    approvedDate,
+    dispatchedDate,
+    returnedDate,
+  };
+}
+
+export interface QueueConflictResult {
+  hasConflict: boolean;
+  reason?: string;
+  conflictingRequestCode?: string;
+}
+
+export function checkEquipmentQueueConflict(
+  equipmentList: EquipmentItem[],
+  allRequests: BorrowRequest[],
+  equipmentId: string,
+  borrowDate: string,
+  dueDate: string,
+  excludeItemId?: string
+): QueueConflictResult {
+  const eq = equipmentList.find((e) => e.id === equipmentId);
+  if (!eq) {
+    return { hasConflict: true, reason: 'ไม่พบข้อมูลอุปกรณ์นี้ในคลัง' };
+  }
+  if (eq.status !== EquipmentStatus.AVAILABLE) {
+    const statusThai =
+      eq.status === EquipmentStatus.BORROWED
+        ? 'กำลังถูกยืมอยู่'
+        : eq.status === EquipmentStatus.MAINTENANCE
+          ? 'อยู่ระหว่างซ่อมบำรุง'
+          : 'ชำรุด';
+    return {
+      hasConflict: true,
+      reason: `อุปกรณ์ ${eq.code} ไม่ว่าง (สถานะปัจจุบัน: ${statusThai})`,
+    };
+  }
+
+  for (const req of allRequests) {
+    for (const item of req.items) {
+      if (item.id === excludeItemId) continue;
+      if (item.equipmentId !== equipmentId) continue;
+
+      if (item.status === BorrowItemStatus.DISPATCHED) {
+        return {
+          hasConflict: true,
+          conflictingRequestCode: req.requestCode,
+          reason: `อุปกรณ์ ${eq.code} กำลังถูกยืมและยังไม่คืน (ใบคำขอ ${req.requestCode})`,
+        };
+      }
+
+      if (
+        item.status === BorrowItemStatus.APPROVED &&
+        datesOverlap(req.borrowDate, req.dueDate, borrowDate, dueDate)
+      ) {
+        return {
+          hasConflict: true,
+          conflictingRequestCode: req.requestCode,
+          reason: `อุปกรณ์ ${eq.code} มีคิวอนุมัติคาบเกี่ยวในช่วงวันที่ดังกล่าว (ใบคำขอ ${req.requestCode})`,
+        };
+      }
+    }
+  }
+
+  return { hasConflict: false };
+}
+
+export type RequestFilterType =
+  | 'all'
+  | 'pending'
+  | 'approved'
+  | 'dispatched'
+  | 'returned'
+  | 'rejected';
+
+export function filterRequests(
+  requests: BorrowRequest[],
   query: string,
-  statusFilter: BorrowStatus | 'all'
-): BorrowRecord[] {
+  statusFilter: RequestFilterType,
+  todayIso: string
+): BorrowRequest[] {
   const q = query.trim().toLowerCase();
-  return records.filter((rec) => {
-    if (statusFilter !== 'all' && rec.status !== statusFilter) return false;
+  return requests.filter((req) => {
+    const summary = getRequestSummary(req, todayIso);
+    if (statusFilter === 'pending' && summary.pending === 0) return false;
+    if (statusFilter === 'approved' && summary.approved === 0) return false;
+    if (statusFilter === 'dispatched' && summary.dispatched === 0) return false;
+    if (statusFilter === 'returned' && !(summary.isCompleted && summary.returned > 0)) {
+      return false;
+    }
+    if (statusFilter === 'rejected' && summary.rejected === 0) return false;
+
     if (!q) return true;
+    const itemMatch = req.items.some(
+      (item) =>
+        item.equipmentName.toLowerCase().includes(q) ||
+        item.equipmentCode.toLowerCase().includes(q) ||
+        item.equipmentCategory.toLowerCase().includes(q)
+    );
     return (
-      rec.requestCode.toLowerCase().includes(q) ||
-      rec.equipmentName.toLowerCase().includes(q) ||
-      rec.equipmentCode.toLowerCase().includes(q) ||
-      rec.borrowerName.toLowerCase().includes(q) ||
-      rec.department.toLowerCase().includes(q) ||
-      rec.usageLocation.toLowerCase().includes(q)
+      req.requestCode.toLowerCase().includes(q) ||
+      req.borrowerName.toLowerCase().includes(q) ||
+      req.department.toLowerCase().includes(q) ||
+      req.usageLocation.toLowerCase().includes(q) ||
+      req.purpose.toLowerCase().includes(q) ||
+      itemMatch
     );
   });
 }
 
-export function getUserHistoryRecords(
-  records: BorrowRecord[],
-  userId: string
-): BorrowRecord[] {
-  return records.filter(
-    (rec) =>
-      rec.borrowerId === userId &&
-      (rec.status === BorrowStatus.RETURNED || rec.status === BorrowStatus.REJECTED)
+export function getUserActiveRequests(
+  requests: BorrowRequest[],
+  userId: string,
+  todayIso: string
+): BorrowRequest[] {
+  return requests.filter(
+    (req) => req.borrowerId === userId && !getRequestSummary(req, todayIso).isCompleted
   );
 }
 
-export function computeUserStats(records: BorrowRecord[], userId: string) {
-  const userRecords = records.filter((r) => r.borrowerId === userId);
-  const active = userRecords.filter(
-    (r) => r.status === BorrowStatus.ACTIVE || r.status === BorrowStatus.RETURN_PENDING
+export function getUserHistoryRequests(
+  requests: BorrowRequest[],
+  userId: string,
+  todayIso: string
+): BorrowRequest[] {
+  return requests.filter(
+    (req) => req.borrowerId === userId && getRequestSummary(req, todayIso).isCompleted
   );
-  const returnPending = userRecords.filter((r) => r.status === BorrowStatus.RETURN_PENDING);
-  const pending = userRecords.filter((r) => r.status === BorrowStatus.PENDING);
-  const returned = userRecords.filter((r) => r.status === BorrowStatus.RETURNED);
+}
+
+export function getAdminHistoryRequests(
+  requests: BorrowRequest[],
+  todayIso: string
+): BorrowRequest[] {
+  return requests.filter((req) => getRequestSummary(req, todayIso).isCompleted);
+}
+
+export function computeUserStats(
+  requests: BorrowRequest[],
+  userId: string,
+  todayIso: string
+) {
+  const userRequests = requests.filter((r) => r.borrowerId === userId);
+  let pendingItems = 0;
+  let awaitingPickupItems = 0;
+  let activeDispatchedItems = 0;
+  let overdueItems = 0;
+  let returnedRequests = 0;
+
+  for (const req of userRequests) {
+    const summary = getRequestSummary(req, todayIso);
+    pendingItems += summary.pending;
+    awaitingPickupItems += summary.approved;
+    activeDispatchedItems += summary.dispatched;
+    if (summary.hasOverdue) {
+      overdueItems += req.items.filter((i) =>
+        isItemOverdue(req.dueDate, i.status, todayIso)
+      ).length;
+    }
+    if (summary.isCompleted && summary.returned > 0) {
+      returnedRequests += 1;
+    }
+  }
+
   return {
-    activeCount: active.length,
-    returnPendingCount: returnPending.length,
-    pendingCount: pending.length,
-    returnedCount: returned.length,
-    totalCount: userRecords.length,
+    pendingItems,
+    awaitingPickupItems,
+    activeDispatchedItems,
+    overdueItems,
+    returnedRequests,
+    activeRequestCount: userRequests.filter((r) => !getRequestSummary(r, todayIso).isCompleted)
+      .length,
+    totalRequestCount: userRequests.length,
   };
 }
 
 export function computeAdminStats(
   equipment: EquipmentItem[],
-  records: BorrowRecord[],
+  requests: BorrowRequest[],
   todayIso: string
 ) {
   const totalEquipment = equipment.length;
-  const availableEquipment = equipment.filter((e) => e.status === EquipmentStatus.AVAILABLE).length;
-  const borrowedEquipment = equipment.filter((e) => e.status === EquipmentStatus.BORROWED).length;
+  const availableEquipment = equipment.filter(
+    (e) => e.status === EquipmentStatus.AVAILABLE
+  ).length;
+  const borrowedEquipment = equipment.filter(
+    (e) => e.status === EquipmentStatus.BORROWED
+  ).length;
   const maintenanceEquipment = equipment.filter(
     (e) =>
       e.status === EquipmentStatus.MAINTENANCE || e.status === EquipmentStatus.DAMAGED
   ).length;
-  const pendingRequests = records.filter((r) => r.status === BorrowStatus.PENDING).length;
-  const returnPendingCount = records.filter(
-    (r) => r.status === BorrowStatus.RETURN_PENDING
-  ).length;
-  const activeLoans = records.filter(
-    (r) => r.status === BorrowStatus.ACTIVE || r.status === BorrowStatus.RETURN_PENDING
-  ).length;
-  const overdueLoans = records.filter((r) => isOverdue(r.dueDate, r.status, todayIso)).length;
+
+  let pendingRequests = 0;
+  let awaitingPickupCount = 0;
+  let activeLoans = 0;
+  let overdueLoans = 0;
+
+  for (const req of requests) {
+    const summary = getRequestSummary(req, todayIso);
+    if (summary.pending > 0) pendingRequests += 1;
+    awaitingPickupCount += summary.approved;
+    activeLoans += summary.dispatched;
+    overdueLoans += req.items.filter((i) =>
+      isItemOverdue(req.dueDate, i.status, todayIso)
+    ).length;
+  }
 
   return {
     totalEquipment,
@@ -320,15 +641,16 @@ export function computeAdminStats(
     borrowedEquipment,
     maintenanceEquipment,
     pendingRequests,
-    returnPendingCount,
+    awaitingPickupCount,
     activeLoans,
     overdueLoans,
   };
 }
 
 export interface DueAlertItem {
-  record: BorrowRecord;
-  daysDiff: number; // < 0 = overdue, 0 = due today, 1..2 = due soon
+  request: BorrowRequest;
+  item: BorrowRequestItem;
+  daysDiff: number;
   severity: 'overdue' | 'due_soon';
 }
 
@@ -343,19 +665,9 @@ export interface DashboardAnalytics {
   dueAlerts: DueAlertItem[];
 }
 
-function diffIsoDays(dueDateIso: string, todayIso: string): number | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDateIso) || !/^\d{4}-\d{2}-\d{2}$/.test(todayIso)) {
-    return null;
-  }
-  const dueMs = Date.parse(`${dueDateIso}T00:00:00Z`);
-  const todayMs = Date.parse(`${todayIso}T00:00:00Z`);
-  if (Number.isNaN(dueMs) || Number.isNaN(todayMs)) return null;
-  return Math.round((dueMs - todayMs) / 86400000);
-}
-
 export function computeDashboardAnalytics(
   equipment: EquipmentItem[],
-  records: BorrowRecord[],
+  requests: BorrowRequest[],
   todayIso: string,
   dueSoonThresholdDays = 2
 ): DashboardAnalytics {
@@ -381,22 +693,21 @@ export function computeDashboardAnalytics(
     })
     .slice(0, 5);
 
-  const dueAlerts: DueAlertItem[] = records
-    .filter(
-      (rec) =>
-        rec.status === BorrowStatus.ACTIVE || rec.status === BorrowStatus.RETURN_PENDING
-    )
-    .map((rec) => {
-      const daysDiff = diffIsoDays(rec.dueDate, todayIso);
-      if (daysDiff === null || daysDiff > dueSoonThresholdDays) return null;
-      return {
-        record: rec,
+  const dueAlerts: DueAlertItem[] = [];
+  for (const request of requests) {
+    const daysDiff = diffIsoDays(request.dueDate, todayIso);
+    if (daysDiff === null || daysDiff > dueSoonThresholdDays) continue;
+    for (const item of request.items) {
+      if (item.status !== BorrowItemStatus.DISPATCHED) continue;
+      dueAlerts.push({
+        request,
+        item,
         daysDiff,
-        severity: daysDiff < 0 ? ('overdue' as const) : ('due_soon' as const),
-      };
-    })
-    .filter((item): item is DueAlertItem => item !== null)
-    .sort((a, b) => a.daysDiff - b.daysDiff);
+        severity: daysDiff < 0 ? 'overdue' : 'due_soon',
+      });
+    }
+  }
+  dueAlerts.sort((a, b) => a.daysDiff - b.daysDiff);
 
   return {
     statusBreakdown: {
@@ -410,16 +721,16 @@ export function computeDashboardAnalytics(
   };
 }
 
-export function generateNextRequestCode(records: BorrowRecord[]): string {
-  const maxNum = records.reduce((max, rec) => {
-    const match = rec.requestCode.match(/-(\d+)$/);
+export function generateNextRequestCode(requests: BorrowRequest[]): string {
+  const maxNum = requests.reduce((max, req) => {
+    const match = req.requestCode.match(/-(\d+)$/);
     const num = match ? Number(match[1]) : 0;
     return Math.max(max, num);
-  }, 44);
+  }, 0);
   return `AV-2569-${String(maxNum + 1).padStart(3, '0')}`;
 }
 
-export function createBorrowSubmission(
+export function createBorrowRequestSubmission(
   state: AppState,
   payload: {
     user: UserAccount;
@@ -429,186 +740,254 @@ export function createBorrowSubmission(
     dueDate: string;
     purpose: string;
     phone: string;
-    initialStatus?: BorrowStatus;
+    todayIso: string;
   }
 ): AppState {
-  const targetStatus = payload.initialStatus ?? BorrowStatus.PENDING;
-  const newRecords: BorrowRecord[] = [];
-  let runningRecords = [...state.records];
-
-  const selectedItems = state.equipment.filter(
+  const uniqueIds = Array.from(new Set(payload.equipmentIds));
+  const selectedEquipment = state.equipment.filter(
     (item) =>
-      payload.equipmentIds.includes(item.id) && item.status === EquipmentStatus.AVAILABLE
+      uniqueIds.includes(item.id) && item.status === EquipmentStatus.AVAILABLE
   );
+  if (selectedEquipment.length === 0) return state;
 
-  for (const item of selectedItems) {
-    const code = generateNextRequestCode(runningRecords);
-    const record: BorrowRecord = {
-      id: `rec-${Date.now()}-${item.code.toLowerCase()}`,
-      requestCode: code,
-      equipmentId: item.id,
-      equipmentCode: item.code,
-      equipmentName: item.name,
-      equipmentCategory: item.category,
-      equipmentLocation: item.location,
-      borrowerId: payload.user.id,
-      borrowerName: payload.user.name,
-      department: payload.user.department,
-      phone: payload.phone || payload.user.phone,
-      usageLocation: payload.usageLocation,
-      borrowDate: payload.borrowDate,
-      dueDate: payload.dueDate,
-      purpose: payload.purpose.trim(),
-      status: targetStatus,
-      approvedBy: targetStatus === BorrowStatus.ACTIVE ? 'อนุมัติอัตโนมัติ (บุคลากร รพ.)' : undefined,
-    };
-    newRecords.push(record);
-    runningRecords = [record, ...runningRecords];
-  }
+  const requestId = `req-${Date.now()}`;
+  const requestCode = generateNextRequestCode(state.requests);
+  const items: BorrowRequestItem[] = selectedEquipment.map((eq) => ({
+    id: `item-${Date.now()}-${eq.code.toLowerCase()}`,
+    requestId,
+    equipmentId: eq.id,
+    equipmentCode: eq.code,
+    equipmentName: eq.name,
+    equipmentCategory: eq.category,
+    equipmentLocation: eq.location,
+    status: BorrowItemStatus.PENDING,
+  }));
 
-  const borrowedIds =
-    targetStatus === BorrowStatus.ACTIVE
-      ? new Set(selectedItems.map((i) => i.id))
-      : new Set<string>();
-  const updatedEquipment = state.equipment.map((item) =>
-    borrowedIds.has(item.id) ? { ...item, status: EquipmentStatus.BORROWED } : item
-  );
+  const newRequest: BorrowRequest = {
+    id: requestId,
+    requestCode,
+    borrowerId: payload.user.id,
+    borrowerName: payload.user.name,
+    department: payload.user.department,
+    phone: payload.phone || payload.user.phone,
+    usageLocation: payload.usageLocation.trim(),
+    borrowDate: payload.borrowDate,
+    dueDate: payload.dueDate,
+    purpose: payload.purpose.trim(),
+    status: BorrowRequestStatus.PENDING,
+    createdAt: payload.todayIso,
+    items,
+  };
 
   return {
     ...state,
-    equipment: updatedEquipment,
-    records: runningRecords,
+    requests: [newRequest, ...state.requests],
   };
 }
 
-export function approveBorrowRecord(
+export function approveRequestItemInState(
   state: AppState,
-  recordId: string,
-  adminName: string
-): AppState {
-  const target = state.records.find((r) => r.id === recordId);
-  if (!target || target.status !== BorrowStatus.PENDING) return state;
-
-  return {
-    ...state,
-    equipment: state.equipment.map((eq) =>
-      eq.id === target.equipmentId ? { ...eq, status: EquipmentStatus.BORROWED } : eq
-    ),
-    records: state.records.map((rec) =>
-      rec.id === recordId
-        ? { ...rec, status: BorrowStatus.ACTIVE, approvedBy: adminName }
-        : rec
-    ),
-  };
-}
-
-export function rejectBorrowRecord(
-  state: AppState,
-  recordId: string,
+  requestId: string,
+  itemId: string,
   adminName: string,
-  reason?: string
-): AppState {
-  const target = state.records.find((r) => r.id === recordId);
-  if (!target || target.status !== BorrowStatus.PENDING) return state;
-
-  return {
-    ...state,
-    equipment: state.equipment.map((eq) =>
-      eq.id === target.equipmentId && eq.status === EquipmentStatus.BORROWED
-        ? { ...eq, status: EquipmentStatus.AVAILABLE }
-        : eq
-    ),
-    records: state.records.map((rec) =>
-      rec.id === recordId
-        ? {
-            ...rec,
-            status: BorrowStatus.REJECTED,
-            approvedBy: adminName,
-            returnNote: reason || 'ไม่อนุมัติคำขอ',
-          }
-        : rec
-    ),
-  };
-}
-
-export function cancelBorrowRecord(
-  state: AppState,
-  recordId: string,
-  userId: string
-): AppState {
-  const target = state.records.find((r) => r.id === recordId);
-  if (
-    !target ||
-    target.borrowerId !== userId ||
-    target.status !== BorrowStatus.PENDING
-  ) {
-    return state;
+  todayIso: string
+): { state: AppState; error?: string } {
+  const req = state.requests.find((r) => r.id === requestId);
+  const item = req?.items.find((i) => i.id === itemId);
+  if (!req || !item || item.status !== BorrowItemStatus.PENDING) {
+    return { state, error: 'รายการนี้ไม่ได้อยู่ในสถานะรออนุมัติ' };
   }
 
-  return {
-    ...state,
-    records: state.records.filter((rec) => rec.id !== recordId),
-  };
-}
+  const conflict = checkEquipmentQueueConflict(
+    state.equipment,
+    state.requests,
+    item.equipmentId,
+    req.borrowDate,
+    req.dueDate,
+    item.id
+  );
+  if (conflict.hasConflict) {
+    return { state, error: conflict.reason };
+  }
 
-export function requestReturnRecord(
-  state: AppState,
-  recordId: string,
-  note?: string
-): AppState {
-  const target = state.records.find((r) => r.id === recordId);
-  if (!target || target.status !== BorrowStatus.ACTIVE) return state;
-
-  return {
-    ...state,
-    records: state.records.map((rec) =>
-      rec.id === recordId
+  const nextRequests = state.requests.map((r) => {
+    if (r.id !== requestId) return r;
+    const nextItems = r.items.map((i) =>
+      i.id === itemId
         ? {
-            ...rec,
-            status: BorrowStatus.RETURN_PENDING,
-            userReturnNote: note?.trim() || undefined,
+            ...i,
+            status: BorrowItemStatus.APPROVED,
+            approvedDate: todayIso,
+            approvedBy: adminName,
+            rejectReason: undefined,
           }
-        : rec
-    ),
+        : i
+    );
+    return {
+      ...r,
+      status: deriveRequestStatus(nextItems),
+      approvedDate: r.approvedDate ?? todayIso,
+      approvedBy: adminName,
+      items: nextItems,
+    };
+  });
+
+  return { state: { ...state, requests: nextRequests } };
+}
+
+export function rejectRequestItemInState(
+  state: AppState,
+  requestId: string,
+  itemId: string,
+  adminName: string,
+  reason: string
+): AppState {
+  const cleanReason = reason.trim() || 'ไม่อนุมัติโดยเจ้าหน้าที่';
+  return {
+    ...state,
+    requests: state.requests.map((r) => {
+      if (r.id !== requestId) return r;
+      const nextItems = r.items.map((i) =>
+        i.id === itemId && i.status === BorrowItemStatus.PENDING
+          ? {
+              ...i,
+              status: BorrowItemStatus.REJECTED,
+              approvedBy: adminName,
+              rejectReason: cleanReason,
+            }
+          : i
+      );
+      return {
+        ...r,
+        status: deriveRequestStatus(nextItems),
+        items: nextItems,
+      };
+    }),
   };
 }
 
-export function returnEquipmentRecord(
+export function dispatchRequestItemInState(
   state: AppState,
-  recordId: string,
+  requestId: string,
+  itemId: string,
+  adminName: string,
+  todayIso: string
+): { state: AppState; error?: string } {
+  const req = state.requests.find((r) => r.id === requestId);
+  const item = req?.items.find((i) => i.id === itemId);
+  if (!req || !item || item.status !== BorrowItemStatus.APPROVED) {
+    return { state, error: 'รายการนี้ยังไม่ได้รับการอนุมัติหรือจ่ายของไปแล้ว' };
+  }
+
+  const conflict = checkEquipmentQueueConflict(
+    state.equipment,
+    state.requests,
+    item.equipmentId,
+    req.borrowDate,
+    req.dueDate,
+    item.id
+  );
+  if (conflict.hasConflict) {
+    return { state, error: conflict.reason };
+  }
+
+  const nextEquipment = state.equipment.map((eq) =>
+    eq.id === item.equipmentId
+      ? {
+          ...eq,
+          status: EquipmentStatus.BORROWED,
+          borrowCount: (eq.borrowCount ?? 0) + 1,
+        }
+      : eq
+  );
+
+  const nextRequests = state.requests.map((r) => {
+    if (r.id !== requestId) return r;
+    const nextItems = r.items.map((i) =>
+      i.id === itemId
+        ? {
+            ...i,
+            status: BorrowItemStatus.DISPATCHED,
+            dispatchedDate: todayIso,
+            dispatchedBy: adminName,
+          }
+        : i
+    );
+    return {
+      ...r,
+      status: deriveRequestStatus(nextItems),
+      dispatchedDate: r.dispatchedDate ?? todayIso,
+      dispatchedBy: adminName,
+      items: nextItems,
+    };
+  });
+
+  return { state: { ...state, equipment: nextEquipment, requests: nextRequests } };
+}
+
+export function returnRequestItemInState(
+  state: AppState,
+  requestId: string,
+  itemId: string,
   returnedDate: string,
   condition: ReturnCondition,
   note?: string
 ): AppState {
-  const target = state.records.find((r) => r.id === recordId);
-  if (
-    !target ||
-    (target.status !== BorrowStatus.ACTIVE && target.status !== BorrowStatus.RETURN_PENDING)
-  ) {
-    return state;
-  }
+  const req = state.requests.find((r) => r.id === requestId);
+  const item = req?.items.find((i) => i.id === itemId);
+  if (!req || !item || item.status !== BorrowItemStatus.DISPATCHED) return state;
 
   const nextEquipmentStatus =
     condition === ReturnCondition.NEEDS_REPAIR
       ? EquipmentStatus.DAMAGED
       : EquipmentStatus.AVAILABLE;
 
-  return {
-    ...state,
-    equipment: state.equipment.map((eq) =>
-      eq.id === target.equipmentId ? { ...eq, status: nextEquipmentStatus } : eq
-    ),
-    records: state.records.map((rec) =>
-      rec.id === recordId
+  const nextEquipment = state.equipment.map((eq) =>
+    eq.id === item.equipmentId ? { ...eq, status: nextEquipmentStatus } : eq
+  );
+
+  const nextRequests = state.requests.map((r) => {
+    if (r.id !== requestId) return r;
+    const nextItems = r.items.map((i) =>
+      i.id === itemId
         ? {
-            ...rec,
-            status: BorrowStatus.RETURNED,
+            ...i,
+            status: BorrowItemStatus.RETURNED,
             returnedDate,
             returnCondition: condition,
             returnNote: note?.trim() || undefined,
           }
-        : rec
-    ),
+        : i
+    );
+    const nextStatus = deriveRequestStatus(nextItems);
+    return {
+      ...r,
+      status: nextStatus,
+      returnedDate: nextStatus === BorrowRequestStatus.RETURNED ? returnedDate : r.returnedDate,
+      items: nextItems,
+    };
+  });
+
+  return { ...state, equipment: nextEquipment, requests: nextRequests };
+}
+
+export function cancelBorrowRequestInState(
+  state: AppState,
+  requestId: string,
+  userId: string,
+  todayIso: string
+): AppState {
+  const target = state.requests.find((r) => r.id === requestId);
+  if (
+    !target ||
+    target.borrowerId !== userId ||
+    !getRequestSummary(target, todayIso).canUserCancel
+  ) {
+    return state;
+  }
+  return {
+    ...state,
+    requests: state.requests.filter((r) => r.id !== requestId),
   };
 }
 
@@ -620,55 +999,190 @@ function escapeCsvCell(value: string): string {
   return str;
 }
 
-export function recordsToCsv(records: BorrowRecord[]): string {
+const ITEM_STATUS_THAI: Record<BorrowItemStatus, string> = {
+  [BorrowItemStatus.PENDING]: 'รออนุมัติ',
+  [BorrowItemStatus.APPROVED]: 'อนุมัติแล้ว (รอรับของ)',
+  [BorrowItemStatus.DISPATCHED]: 'จ่ายของแล้ว (กำลังยืม)',
+  [BorrowItemStatus.RETURNED]: 'คืนแล้ว',
+  [BorrowItemStatus.REJECTED]: 'ไม่อนุมัติ',
+};
+
+const EQUIPMENT_STATUS_THAI: Record<EquipmentStatus, string> = {
+  [EquipmentStatus.AVAILABLE]: 'ว่าง',
+  [EquipmentStatus.BORROWED]: 'ถูกยืม',
+  [EquipmentStatus.MAINTENANCE]: 'ซ่อมบำรุง',
+  [EquipmentStatus.DAMAGED]: 'ชำรุด',
+};
+
+export function requestsHistoryToCsv(requests: BorrowRequest[]): string {
   const headers = [
-    'รหัสคำขอ',
+    'เลขที่ใบคำขอ',
     'รหัสครุภัณฑ์',
     'ชื่ออุปกรณ์',
     'ผู้ยืม',
     'หน่วยงาน',
     'เบอร์โทร (ภายใน)',
     'สถานที่ใช้งาน',
-    'วันที่ยืม',
+    'วันที่ขอยืม',
+    'วันที่อนุมัติ',
+    'วันที่รับของ (จ่ายของ)',
     'กำหนดคืน',
     'วันที่คืนจริง',
-    'สถานะ',
+    'สถานะรายการ',
     'สภาพเมื่อคืน',
-    'หมายเหตุเจ้าหน้าที่',
-    'หมายเหตุผู้ยืม',
+    'เหตุผลไม่อนุมัติ / หมายเหตุ',
     'วัตถุประสงค์',
   ];
 
-  const statusLabels: Record<BorrowStatus, string> = {
-    [BorrowStatus.PENDING]: 'รออนุมัติ',
-    [BorrowStatus.ACTIVE]: 'กำลังยืม',
-    [BorrowStatus.RETURN_PENDING]: 'รอตรวจรับคืน',
-    [BorrowStatus.RETURNED]: 'คืนแล้ว',
-    [BorrowStatus.REJECTED]: 'ปฏิเสธ',
-  };
+  const rows: string[] = [];
+  for (const req of requests) {
+    for (const item of req.items) {
+      rows.push(
+        [
+          req.requestCode,
+          item.equipmentCode,
+          item.equipmentName,
+          req.borrowerName,
+          req.department,
+          req.phone,
+          req.usageLocation,
+          formatThaiDate(req.borrowDate),
+          formatThaiDate(item.approvedDate ?? req.approvedDate),
+          formatThaiDate(item.dispatchedDate ?? req.dispatchedDate),
+          formatThaiDate(req.dueDate),
+          formatThaiDate(item.returnedDate),
+          ITEM_STATUS_THAI[item.status],
+          item.returnCondition ?? '-',
+          item.rejectReason ?? item.returnNote ?? '-',
+          req.purpose,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+  }
+  return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
+}
 
-  const rows = records.map((r) =>
+export function equipmentReportToCsv(equipment: EquipmentItem[]): string {
+  const headers = [
+    'หมวดหมู่',
+    'รหัสครุภัณฑ์',
+    'ชื่ออุปกรณ์',
+    'Serial Number',
+    'สถานที่จัดเก็บ',
+    'สถานะ',
+    'จำนวนครั้งที่ถูกยืม',
+    'รายละเอียด / สเปกคร่าวๆ',
+    'อุปกรณ์ประกอบ',
+  ];
+  const sorted = [...equipment].sort(
+    (a, b) => a.category.localeCompare(b.category) || a.code.localeCompare(b.code)
+  );
+  const rows = sorted.map((eq) =>
     [
-      r.requestCode,
-      r.equipmentCode,
-      r.equipmentName,
-      r.borrowerName,
-      r.department,
-      r.phone,
-      r.usageLocation,
-      formatThaiDate(r.borrowDate),
-      formatThaiDate(r.dueDate),
-      r.returnedDate ? formatThaiDate(r.returnedDate) : '-',
-      statusLabels[r.status],
-      r.returnCondition ?? '-',
-      r.returnNote ?? '-',
-      r.userReturnNote ?? '-',
-      r.purpose,
+      eq.category,
+      eq.code,
+      eq.name,
+      eq.serialNumber || '-',
+      eq.location,
+      EQUIPMENT_STATUS_THAI[eq.status],
+      String(eq.borrowCount ?? 0),
+      eq.description || '-',
+      eq.accessories || '-',
     ]
       .map(escapeCsvCell)
       .join(',')
   );
+  return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
+}
 
+export function periodRequestsReportToCsv(requests: BorrowRequest[]): string {
+  return requestsHistoryToCsv(requests);
+}
+
+export function awaitingPickupReportToCsv(requests: BorrowRequest[]): string {
+  const headers = [
+    'เลขที่ใบคำขอ',
+    'รหัสครุภัณฑ์',
+    'ชื่ออุปกรณ์',
+    'ผู้ยืม',
+    'หน่วยงาน',
+    'เบอร์โทร',
+    'สถานที่ใช้งาน',
+    'วันที่ขอยืม',
+    'วันที่อนุมัติ',
+    'กำหนดคืน',
+  ];
+  const rows: string[] = [];
+  for (const req of requests) {
+    for (const item of req.items) {
+      if (item.status !== BorrowItemStatus.APPROVED) continue;
+      rows.push(
+        [
+          req.requestCode,
+          item.equipmentCode,
+          item.equipmentName,
+          req.borrowerName,
+          req.department,
+          req.phone,
+          req.usageLocation,
+          formatThaiDate(req.borrowDate),
+          formatThaiDate(item.approvedDate ?? req.approvedDate),
+          formatThaiDate(req.dueDate),
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+  }
+  return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
+}
+
+export function outstandingLoansReportToCsv(
+  requests: BorrowRequest[],
+  todayIso: string
+): string {
+  const headers = [
+    'เลขที่ใบคำขอ',
+    'รหัสครุภัณฑ์',
+    'ชื่ออุปกรณ์',
+    'ผู้ยืม',
+    'หน่วยงาน',
+    'เบอร์โทร',
+    'สถานที่ใช้งาน',
+    'วันที่รับของ (จ่ายของ)',
+    'กำหนดคืน',
+    'สถานะกำหนดคืน',
+  ];
+  const rows: string[] = [];
+  for (const req of requests) {
+    for (const item of req.items) {
+      if (item.status !== BorrowItemStatus.DISPATCHED) continue;
+      const overdue = isItemOverdue(req.dueDate, item.status, todayIso);
+      const diff = diffIsoDays(req.dueDate, todayIso);
+      const overdueText =
+        overdue && diff !== null
+          ? `เกินกำหนด ${Math.abs(diff)} วัน`
+          : 'ยังไม่เกินกำหนด';
+      rows.push(
+        [
+          req.requestCode,
+          item.equipmentCode,
+          item.equipmentName,
+          req.borrowerName,
+          req.department,
+          req.phone,
+          req.usageLocation,
+          formatThaiDate(item.dispatchedDate ?? req.dispatchedDate),
+          formatThaiDate(req.dueDate),
+          overdueText,
+        ]
+          .map(escapeCsvCell)
+          .join(',')
+      );
+    }
+  }
   return '\uFEFF' + [headers.map(escapeCsvCell).join(','), ...rows].join('\n');
 }
 

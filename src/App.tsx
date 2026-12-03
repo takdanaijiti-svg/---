@@ -5,32 +5,37 @@ import { AdminDashboardView } from './components/AdminDashboardView';
 import { AdminHistoryView } from './components/AdminHistoryView';
 import { AdminInventoryView } from './components/AdminInventoryView';
 import { AdminLayout } from './components/AdminLayout';
+import { AdminReportsView } from './components/AdminReportsView';
 import { AdminRequestsView } from './components/AdminRequestsView';
 import { AdminUsersView } from './components/AdminUsersView';
 import { AuthView } from './components/AuthView';
 import { BorrowCatalogView } from './components/BorrowCatalogView';
 import { PrintSlipModal } from './components/PrintSlipModal';
 import { ProfileSettingsModal } from './components/ProfileSettingsModal';
+import { RejectReasonModal } from './components/RejectReasonModal';
 import { ReturnModal } from './components/ReturnModal';
 import { UserHistoryView } from './components/UserHistoryView';
 import { UserHomeView } from './components/UserHomeView';
 import { UserNavbar } from './components/UserNavbar';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import {
-  approveBorrowRecordInDb,
-  cancelBorrowRecordInDb,
-  confirmReturnRecordInDb,
-  createBorrowRecordsInDb,
+  approveEntireRequestInDb,
+  approveRequestItemInDb,
+  cancelBorrowRequestInDb,
+  confirmReturnItemInDb,
+  createBorrowRequestInDb,
   createEquipmentInDb,
   deleteEquipmentInDb,
+  dispatchEntireRequestInDb,
+  dispatchRequestItemInDb,
   ensureUserProfileFromAuth,
   fetchAllUsers,
-  fetchBorrowRecords,
+  fetchBorrowRequests,
   fetchCategories,
   fetchEquipment,
   isIncompleteUserProfile,
-  rejectBorrowRecordInDb,
-  requestReturnRecordInDb,
+  rejectEntireRequestInDb,
+  rejectRequestItemInDb,
   signOutSupabase,
   translateSupabaseError,
   updateEquipmentInDb,
@@ -39,8 +44,8 @@ import {
 } from './services/supabaseService';
 import {
   AdminTab,
-  BorrowRecord,
-  BorrowStatus,
+  BorrowRequest,
+  BorrowRequestItem,
   CategoryItem,
   EquipmentItem,
   ReturnCondition,
@@ -48,7 +53,7 @@ import {
   UserRole,
   UserTab,
 } from './types/equipment';
-import { updateUserRole } from './utils/borrowLogic';
+import { getRequestSummary, updateUserRole } from './utils/borrowLogic';
 
 function formatIsoOffsetDays(daysOffset: number): string {
   const dt = new Date(Date.now() + daysOffset * 86400000);
@@ -72,15 +77,20 @@ export default function App() {
   const [users, setUsers] = useState<UserAccount[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [equipment, setEquipment] = useState<EquipmentItem[]>([]);
-  const [records, setRecords] = useState<BorrowRecord[]>([]);
+  const [requests, setRequests] = useState<BorrowRequest[]>([]);
 
   const [userTab, setUserTab] = useState<UserTab>('home');
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
-  const [returnModalState, setReturnModalState] = useState<{
-    record: BorrowRecord;
-    mode: 'user-request' | 'admin-confirm';
+  const [returnTarget, setReturnTarget] = useState<{
+    request: BorrowRequest;
+    item: BorrowRequestItem;
   } | null>(null);
-  const [printSlipRecord, setPrintSlipRecord] = useState<BorrowRecord | null>(null);
+  const [rejectTarget, setRejectTarget] = useState<
+    | { scope: 'request'; request: BorrowRequest }
+    | { scope: 'item'; request: BorrowRequest; item: BorrowRequestItem }
+    | null
+  >(null);
+  const [printSlipRequest, setPrintSlipRequest] = useState<BorrowRequest | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -88,12 +98,12 @@ export default function App() {
   const currentUserIdRef = useRef<string | null>(null);
 
   const todayIso = formatIsoOffsetDays(0);
-  const defaultBorrowDate = formatIsoOffsetDays(1);
-  const defaultDueDate = formatIsoOffsetDays(2);
+  const defaultBorrowDate = todayIso;
+  const defaultDueDate = formatIsoOffsetDays(1);
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = window.setTimeout(() => setToastMessage(null), 3200);
+    const timer = window.setTimeout(() => setToastMessage(null), 3500);
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
@@ -127,9 +137,9 @@ export default function App() {
           errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดรายการอุปกรณ์ได้'));
         });
 
-      const recordsTask = fetchBorrowRecords(profile)
-        .then((loadedRecords) => {
-          setRecords(loadedRecords);
+      const requestsTask = fetchBorrowRequests(profile)
+        .then((loadedRequests) => {
+          setRequests(loadedRequests);
         })
         .catch((err) => {
           errors.push(translateSupabaseError(err, 'ไม่สามารถโหลดประวัติคำขอยืม-คืนได้'));
@@ -151,7 +161,7 @@ export default function App() {
       await Promise.allSettled([
         categoriesTask,
         equipmentTask,
-        recordsTask,
+        requestsTask,
         usersTask,
       ]);
 
@@ -190,7 +200,12 @@ export default function App() {
       )
       .on(
         'postgres_changes',
-        { event: '*', schema: 'public', table: 'borrow_records' },
+        { event: '*', schema: 'public', table: 'borrow_requests' },
+        scheduleRefresh
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'borrow_request_items' },
         scheduleRefresh
       )
       .subscribe();
@@ -218,7 +233,7 @@ export default function App() {
         setUsers([]);
         setCategories([]);
         setEquipment([]);
-        setRecords([]);
+        setRequests([]);
         setViewRole(UserRole.USER);
         setAuthLoading(false);
         return;
@@ -364,7 +379,7 @@ export default function App() {
       setUsers([]);
       setCategories([]);
       setEquipment([]);
-      setRecords([]);
+      setRequests([]);
     } catch (err) {
       showToast(translateSupabaseError(err, 'ไม่สามารถออกจากระบบได้'));
     }
@@ -403,6 +418,7 @@ export default function App() {
     }
   };
 
+  // User actions
   const handleSubmitBorrow = async (payload: {
     equipmentIds: string[];
     usageLocation: string;
@@ -413,7 +429,7 @@ export default function App() {
   }) => {
     if (!currentUser) return;
     try {
-      await createBorrowRecordsInDb({
+      const createdCode = await createBorrowRequestInDb({
         user: currentUser,
         equipmentIds: payload.equipmentIds,
         usageLocation: payload.usageLocation,
@@ -421,91 +437,120 @@ export default function App() {
         dueDate: payload.dueDate,
         purpose: payload.purpose,
       });
-      const updatedRecords = await fetchBorrowRecords(currentUser);
-      setRecords(updatedRecords);
+      const updatedRequests = await fetchBorrowRequests(currentUser);
+      setRequests(updatedRequests);
       setUserTab('home');
       window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast('ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)');
+      showToast(
+        createdCode
+          ? `ส่งใบคำขอยืม ${createdCode} เรียบร้อยแล้ว (${payload.equipmentIds.length} ชิ้น)`
+          : 'ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)'
+      );
     } catch (err) {
       showToast(translateSupabaseError(err, 'ไม่สามารถส่งคำขอยืมได้'));
     }
   };
 
-  const handleCancelRequest = async (recordId: string) => {
+  const handleCancelRequest = async (requestId: string) => {
     if (!currentUser) return;
     try {
-      await cancelBorrowRecordInDb(recordId, currentUser.id);
-      setRecords((prev) => prev.filter((r) => r.id !== recordId));
-      showToast('ยกเลิกคำขอยืมเรียบร้อยแล้ว');
+      await cancelBorrowRequestInDb(requestId, currentUser.id);
+      setRequests((prev) => prev.filter((r) => r.id !== requestId));
+      showToast('ยกเลิกใบคำขอยืมเรียบร้อยแล้ว');
     } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถยกเลิกคำขอยืมได้'));
+      showToast(translateSupabaseError(err, 'ไม่สามารถยกเลิกใบคำขอยืมได้'));
     }
   };
 
-  const handleUserRequestReturn = async (recordId: string, note: string) => {
-    if (!currentUser) return;
+  // Admin 4-step workflow actions
+  const handleApproveEntireRequest = async (request: BorrowRequest) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
-      await requestReturnRecordInDb(recordId, currentUser.id, note);
-      const updatedRecords = await fetchBorrowRecords(currentUser);
-      setRecords(updatedRecords);
-      setReturnModalState(null);
-      showToast(
-        'แจ้งคืนแล้ว กรุณานำอุปกรณ์มาส่งคืนที่ห้องงานเวชนิทัศน์และโสตทัศนศึกษา'
-      );
+      await approveEntireRequestInDb(request, currentUser.name, todayIso);
+      await loadAppData(currentUser, { silent: true });
+      showToast(`อนุมัติใบคำขอ ${request.requestCode} ทั้งใบแล้ว (รอผู้ยืมมารับของ)`);
     } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถแจ้งคืนอุปกรณ์ได้'));
+      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติใบคำขอได้'));
+      await loadAppData(currentUser, { silent: true });
+    }
+  };
+
+  const handleApproveItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      await approveRequestItemInDb(request, item, currentUser.name, todayIso);
+      await loadAppData(currentUser, { silent: true });
+      showToast(`อนุมัติ ${item.equipmentCode} แล้ว (รอผู้ยืมมารับของ)`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติรายการอุปกรณ์ได้'));
+      await loadAppData(currentUser, { silent: true });
+    }
+  };
+
+  const handleConfirmReject = async (reason: string) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN || !rejectTarget) return;
+    try {
+      if (rejectTarget.scope === 'request') {
+        await rejectEntireRequestInDb(rejectTarget.request, currentUser.name, reason);
+        showToast(`บันทึกไม่อนุมัติใบคำขอ ${rejectTarget.request.requestCode} แล้ว`);
+      } else {
+        await rejectRequestItemInDb(
+          rejectTarget.request,
+          rejectTarget.item.id,
+          currentUser.name,
+          reason
+        );
+        showToast(`บันทึกไม่อนุมัติ ${rejectTarget.item.equipmentCode} แล้ว`);
+      }
+      setRejectTarget(null);
+      await loadAppData(currentUser, { silent: true });
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการไม่อนุมัติได้'));
+    }
+  };
+
+  const handleDispatchEntireRequest = async (request: BorrowRequest) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      await dispatchEntireRequestInDb(request, currentUser.name, todayIso);
+      await loadAppData(currentUser, { silent: true });
+      showToast(`บันทึกจ่ายของใบคำขอ ${request.requestCode} เรียบร้อยแล้ว`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
+      await loadAppData(currentUser, { silent: true });
+    }
+  };
+
+  const handleDispatchItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
+    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
+    try {
+      await dispatchRequestItemInDb(request, item, currentUser.name, todayIso);
+      await loadAppData(currentUser, { silent: true });
+      showToast(`บันทึกจ่ายของ ${item.equipmentCode} ให้ผู้ยืมแล้ว`);
+    } catch (err) {
+      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
+      await loadAppData(currentUser, { silent: true });
     }
   };
 
   const handleAdminConfirmReturn = async (
-    recordId: string,
+    request: BorrowRequest,
+    item: BorrowRequestItem,
     condition: ReturnCondition,
     note: string
   ) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    const target = records.find((r) => r.id === recordId);
-    if (!target) return;
-
     try {
-      await confirmReturnRecordInDb(target, todayIso, condition, note);
-      await loadAppData(currentUser);
-      setReturnModalState(null);
-      showToast('ยืนยันรับคืนอุปกรณ์เรียบร้อยแล้ว');
+      await confirmReturnItemInDb(request, item, todayIso, condition, note);
+      setReturnTarget(null);
+      await loadAppData(currentUser, { silent: true });
+      showToast(`บันทึกรับคืน ${item.equipmentCode} เรียบร้อยแล้ว`);
     } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถยืนยันรับคืนอุปกรณ์ได้'));
+      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกรับคืนอุปกรณ์ได้'));
     }
   };
 
-  const handleApproveRequest = async (recordId: string) => {
-    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    const target = records.find((r) => r.id === recordId);
-    if (!target) return;
-
-    try {
-      await approveBorrowRecordInDb(target, currentUser.name);
-      await loadAppData(currentUser);
-      showToast('อนุมัติคำขอยืมอุปกรณ์เรียบร้อยแล้ว');
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติคำขอยืมได้'));
-      await loadAppData(currentUser);
-    }
-  };
-
-  const handleRejectRequest = async (recordId: string) => {
-    if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await rejectBorrowRecordInDb(
-        recordId,
-        currentUser.name,
-        'ไม่อนุมัติคำขอโดยเจ้าหน้าที่'
-      );
-      await loadAppData(currentUser);
-      showToast('ปฏิเสธคำขอยืมเรียบร้อยแล้ว');
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถปฏิเสธคำขอยืมได้'));
-    }
-  };
-
+  // Inventory actions
   const handleAddEquipment = async (item: Omit<EquipmentItem, 'id'>) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
@@ -565,8 +610,8 @@ export default function App() {
     );
   }
 
-  const pendingCount = records.filter(
-    (r) => r.status === BorrowStatus.PENDING || r.status === BorrowStatus.RETURN_PENDING
+  const pendingRequestCount = requests.filter(
+    (req) => getRequestSummary(req, todayIso).pending > 0
   ).length;
 
   return (
@@ -576,7 +621,7 @@ export default function App() {
           activeTab={adminTab}
           onSelectTab={setAdminTab}
           user={currentUser}
-          pendingCount={pendingCount}
+          pendingCount={pendingRequestCount}
           onSwitchToUser={handleSwitchToUser}
           onOpenProfileSettings={() => setProfileModalOpen(true)}
           onRefresh={() => void handleManualRefresh()}
@@ -593,27 +638,36 @@ export default function App() {
               {adminTab === 'overview' && (
                 <AdminDashboardView
                   equipment={equipment}
-                  records={records}
+                  requests={requests}
                   todayIso={todayIso}
-                  onApprove={(id) => void handleApproveRequest(id)}
-                  onReject={(id) => void handleRejectRequest(id)}
-                  onRequestReturn={(rec) =>
-                    setReturnModalState({ record: rec, mode: 'admin-confirm' })
+                  onApproveEntireRequest={(req) => void handleApproveEntireRequest(req)}
+                  onRequestRejectEntire={(req) =>
+                    setRejectTarget({ scope: 'request', request: req })
                   }
+                  onDispatchItem={(req, item) => void handleDispatchItem(req, item)}
+                  onRequestReturnItem={(req, item) => setReturnTarget({ request: req, item })}
                   onGoRequests={() => setAdminTab('requests')}
                   onGoInventory={() => setAdminTab('inventory')}
+                  onGoReports={() => setAdminTab('reports')}
                 />
               )}
               {adminTab === 'requests' && (
                 <AdminRequestsView
-                  records={records}
+                  requests={requests}
+                  equipment={equipment}
                   todayIso={todayIso}
-                  onApprove={(id) => void handleApproveRequest(id)}
-                  onReject={(id) => void handleRejectRequest(id)}
-                  onRequestReturn={(rec) =>
-                    setReturnModalState({ record: rec, mode: 'admin-confirm' })
+                  onApproveEntireRequest={(req) => void handleApproveEntireRequest(req)}
+                  onApproveItem={(req, item) => void handleApproveItem(req, item)}
+                  onRequestRejectEntire={(req) =>
+                    setRejectTarget({ scope: 'request', request: req })
                   }
-                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                  onRequestRejectItem={(req, item) =>
+                    setRejectTarget({ scope: 'item', request: req, item })
+                  }
+                  onDispatchEntireRequest={(req) => void handleDispatchEntireRequest(req)}
+                  onDispatchItem={(req, item) => void handleDispatchItem(req, item)}
+                  onRequestReturnItem={(req, item) => setReturnTarget({ request: req, item })}
+                  onPrintSlip={(req) => setPrintSlipRequest(req)}
                 />
               )}
               {adminTab === 'inventory' && (
@@ -625,11 +679,20 @@ export default function App() {
                   onDeleteEquipment={(id) => void handleDeleteEquipment(id)}
                 />
               )}
+              {adminTab === 'reports' && (
+                <AdminReportsView
+                  equipment={equipment}
+                  requests={requests}
+                  todayIso={todayIso}
+                  onDispatchItem={(req, item) => void handleDispatchItem(req, item)}
+                  onRequestReturnItem={(req, item) => setReturnTarget({ request: req, item })}
+                />
+              )}
               {adminTab === 'history' && (
                 <AdminHistoryView
-                  records={records}
+                  requests={requests}
                   todayIso={todayIso}
-                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                  onPrintSlip={(req) => setPrintSlipRequest(req)}
                 />
               )}
               {adminTab === 'users' && (
@@ -656,7 +719,7 @@ export default function App() {
           isRefreshing={refreshing}
           onLogout={() => void handleLogout()}
         >
-          {dataLoading && equipment.length === 0 && records.length === 0 ? (
+          {dataLoading && equipment.length === 0 && requests.length === 0 ? (
             <div className="py-16 flex flex-col items-center justify-center gap-2 text-slate-500">
               <Loader2 className="w-6 h-6 animate-spin text-[#0D7A6E]" aria-hidden="true" />
               <span className="text-sm">กำลังโหลดข้อมูลจากฐานข้อมูล...</span>
@@ -666,15 +729,12 @@ export default function App() {
               {userTab === 'home' && (
                 <UserHomeView
                   user={currentUser}
-                  records={records}
+                  requests={requests}
                   todayIso={todayIso}
                   onGoBorrow={() => setUserTab('borrow')}
                   onGoHistory={() => setUserTab('history')}
-                  onRequestReturn={(rec) =>
-                    setReturnModalState({ record: rec, mode: 'user-request' })
-                  }
                   onCancelRequest={(id) => void handleCancelRequest(id)}
-                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                  onPrintSlip={(req) => setPrintSlipRequest(req)}
                   onSwitchToAdmin={handleSwitchToAdmin}
                   onOpenProfileSettings={() => setProfileModalOpen(true)}
                   onRefresh={() => void handleManualRefresh()}
@@ -688,6 +748,7 @@ export default function App() {
                   user={currentUser}
                   equipment={equipment}
                   categories={categories}
+                  todayIso={todayIso}
                   defaultBorrowDate={defaultBorrowDate}
                   defaultDueDate={defaultDueDate}
                   onSubmitBorrow={(payload) => void handleSubmitBorrow(payload)}
@@ -697,8 +758,9 @@ export default function App() {
               {userTab === 'history' && (
                 <UserHistoryView
                   user={currentUser}
-                  records={records}
-                  onPrintSlip={(rec) => setPrintSlipRecord(rec)}
+                  requests={requests}
+                  todayIso={todayIso}
+                  onPrintSlip={(req) => setPrintSlipRequest(req)}
                 />
               )}
             </>
@@ -706,22 +768,28 @@ export default function App() {
         </UserNavbar>
       )}
 
-      {/* Return Modal */}
+      {/* Admin Return Confirmation Modal */}
       <ReturnModal
-        record={returnModalState?.record ?? null}
-        mode={returnModalState?.mode ?? 'user-request'}
-        onClose={() => setReturnModalState(null)}
-        onUserRequestReturn={(id, note) => void handleUserRequestReturn(id, note)}
-        onAdminConfirmReturn={(id, cond, note) =>
-          void handleAdminConfirmReturn(id, cond, note)
+        target={returnTarget}
+        todayIso={todayIso}
+        onClose={() => setReturnTarget(null)}
+        onConfirmReturn={(req, item, cond, note) =>
+          void handleAdminConfirmReturn(req, item, cond, note)
         }
+      />
+
+      {/* Admin Reject Reason Modal */}
+      <RejectReasonModal
+        target={rejectTarget}
+        onClose={() => setRejectTarget(null)}
+        onConfirmReject={(reason) => void handleConfirmReject(reason)}
       />
 
       {/* Print Borrow-Return Slip Modal */}
       <PrintSlipModal
-        record={printSlipRecord}
+        request={printSlipRequest}
         todayIso={todayIso}
-        onClose={() => setPrintSlipRecord(null)}
+        onClose={() => setPrintSlipRequest(null)}
       />
 
       {/* Profile Settings Modal */}

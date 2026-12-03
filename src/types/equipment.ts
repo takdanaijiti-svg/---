@@ -24,10 +24,19 @@ export enum EquipmentStatus {
   DAMAGED = 'damaged',
 }
 
-export enum BorrowStatus {
+export enum BorrowItemStatus {
   PENDING = 'pending',
-  ACTIVE = 'active',
-  RETURN_PENDING = 'return_pending',
+  APPROVED = 'approved',
+  DISPATCHED = 'dispatched',
+  RETURNED = 'returned',
+  REJECTED = 'rejected',
+}
+
+export enum BorrowRequestStatus {
+  PENDING = 'pending',
+  APPROVED = 'approved',
+  PARTIALLY_APPROVED = 'partially_approved',
+  DISPATCHED = 'dispatched',
   RETURNED = 'returned',
   REJECTED = 'rejected',
 }
@@ -62,14 +71,28 @@ export interface EquipmentItem {
   accessories: string;
 }
 
-export interface BorrowRecord {
+export interface BorrowRequestItem {
   id: string;
-  requestCode: string;
+  requestId: string;
   equipmentId: string;
   equipmentCode: string;
   equipmentName: string;
   equipmentCategory: EquipmentCategory | string;
   equipmentLocation: string;
+  status: BorrowItemStatus;
+  approvedDate?: string; // YYYY-MM-DD
+  approvedBy?: string;
+  rejectReason?: string;
+  dispatchedDate?: string; // YYYY-MM-DD
+  dispatchedBy?: string;
+  returnedDate?: string; // YYYY-MM-DD
+  returnCondition?: ReturnCondition;
+  returnNote?: string;
+}
+
+export interface BorrowRequest {
+  id: string;
+  requestCode: string;
   borrowerId: string;
   borrowerName: string;
   department: string;
@@ -77,20 +100,29 @@ export interface BorrowRecord {
   usageLocation: string;
   borrowDate: string; // YYYY-MM-DD
   dueDate: string; // YYYY-MM-DD
-  returnedDate?: string; // YYYY-MM-DD
   purpose: string;
-  status: BorrowStatus;
-  userReturnNote?: string;
-  returnCondition?: ReturnCondition;
-  returnNote?: string;
+  status: BorrowRequestStatus;
+  createdAt?: string; // YYYY-MM-DD
+  approvedDate?: string; // YYYY-MM-DD
   approvedBy?: string;
+  dispatchedDate?: string; // YYYY-MM-DD
+  dispatchedBy?: string;
+  returnedDate?: string; // YYYY-MM-DD
+  rejectReason?: string;
+  items: BorrowRequestItem[];
 }
 
 export type UserTab = 'home' | 'borrow' | 'history' | 'confirm';
-export type AdminTab = 'overview' | 'requests' | 'inventory' | 'history' | 'users';
+export type AdminTab =
+  | 'overview'
+  | 'requests'
+  | 'inventory'
+  | 'reports'
+  | 'history'
+  | 'users';
 
 export interface AppState {
   users: UserAccount[];
   equipment: EquipmentItem[];
-  records: BorrowRecord[];
+  requests: BorrowRequest[];
 }

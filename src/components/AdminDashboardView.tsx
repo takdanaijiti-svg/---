@@ -3,57 +3,79 @@ import {
   AlertTriangle,
   BarChart3,
   Calendar,
-  Check,
+  CheckCheck,
   CheckCircle2,
   ClipboardList,
   Clock,
+  FileSpreadsheet,
   MapPin,
+  Package,
+  PackageCheck,
   Phone,
+  RotateCcw,
   TrendingUp,
   X,
 } from 'lucide-react';
-import { BorrowRecord, BorrowStatus, EquipmentItem } from '../types/equipment';
+import {
+  BorrowItemStatus,
+  BorrowRequest,
+  BorrowRequestItem,
+  EquipmentItem,
+} from '../types/equipment';
 import {
   computeAdminStats,
   computeDashboardAnalytics,
   formatThaiDate,
-  isOverdue,
+  getRequestSummary,
+  isItemOverdue,
 } from '../utils/borrowLogic';
 import { EquipmentIcon } from './EquipmentIcon';
-import { BorrowStatusLabel } from './StatusBadge';
+import { BorrowItemStatusLabel, BorrowRequestStatusBadge } from './StatusBadge';
 
 interface AdminDashboardViewProps {
   equipment: EquipmentItem[];
-  records: BorrowRecord[];
+  requests: BorrowRequest[];
   todayIso: string;
-  onApprove: (recordId: string) => void;
-  onReject: (recordId: string) => void;
-  onRequestReturn: (record: BorrowRecord) => void;
+  onApproveEntireRequest: (request: BorrowRequest) => void;
+  onRequestRejectEntire: (request: BorrowRequest) => void;
+  onDispatchItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
+  onRequestReturnItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
   onGoRequests: () => void;
   onGoInventory: () => void;
+  onGoReports: () => void;
 }
 
 export function AdminDashboardView({
   equipment,
-  records,
+  requests,
   todayIso,
-  onApprove,
-  onReject,
-  onRequestReturn,
+  onApproveEntireRequest,
+  onRequestRejectEntire,
+  onDispatchItem,
+  onRequestReturnItem,
   onGoRequests,
   onGoInventory,
+  onGoReports,
 }: AdminDashboardViewProps) {
-  const stats = computeAdminStats(equipment, records, todayIso);
-  const analytics = computeDashboardAnalytics(equipment, records, todayIso, 2);
+  const stats = computeAdminStats(equipment, requests, todayIso);
+  const analytics = computeDashboardAnalytics(equipment, requests, todayIso, 2);
 
-  const pendingRecords = records.filter((r) => r.status === BorrowStatus.PENDING);
-  const returnPendingRecords = records.filter(
-    (r) => r.status === BorrowStatus.RETURN_PENDING
+  const pendingRequests = requests.filter(
+    (req) => getRequestSummary(req, todayIso).pending > 0
   );
-  const activeRecords = [
-    ...returnPendingRecords,
-    ...records.filter((r) => r.status === BorrowStatus.ACTIVE),
-  ];
+
+  const awaitingPickupRows: { request: BorrowRequest; item: BorrowRequestItem }[] = [];
+  const activeLoanRows: { request: BorrowRequest; item: BorrowRequestItem }[] = [];
+
+  for (const req of requests) {
+    for (const item of req.items) {
+      if (item.status === BorrowItemStatus.APPROVED) {
+        awaitingPickupRows.push({ request: req, item });
+      } else if (item.status === BorrowItemStatus.DISPATCHED) {
+        activeLoanRows.push({ request: req, item });
+      }
+    }
+  }
 
   const maxBorrowCount = Math.max(
     1,
@@ -74,13 +96,21 @@ export function AdminDashboardView({
           </h1>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={onGoReports}
+            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-[#0D7A6E]" aria-hidden="true" />
+            รายงาน 4 รูปแบบ
+          </button>
           <button
             type="button"
             onClick={onGoInventory}
-            className="h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
+            className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 transition-colors"
           >
-            จัดการคลังอุปกรณ์
+            คลังอุปกรณ์
           </button>
           <button
             type="button"
@@ -89,9 +119,9 @@ export function AdminDashboardView({
           >
             <ClipboardList className="w-4 h-4" aria-hidden="true" />
             <span>จัดการคำขอยืม-คืน</span>
-            {stats.pendingRequests + stats.returnPendingCount > 0 && (
+            {stats.pendingRequests + stats.awaitingPickupCount > 0 && (
               <span className="min-w-[18px] h-[18px] px-1 rounded-md bg-white/20 text-white text-[11px] font-bold inline-flex items-center justify-center tabular-nums">
-                {stats.pendingRequests + stats.returnPendingCount}
+                {stats.pendingRequests + stats.awaitingPickupCount}
               </span>
             )}
           </button>
@@ -119,12 +149,12 @@ export function AdminDashboardView({
         </div>
 
         <div className="bg-amber-50/70 border border-amber-200 rounded-2xl p-4 sm:p-5 space-y-1.5">
-          <span className="text-xs font-semibold text-amber-800">กำลังยืม / รออนุมัติ</span>
+          <span className="text-xs font-semibold text-amber-800">รออนุมัติ / รอรับของ</span>
           <div className="text-2xl sm:text-3xl font-bold text-amber-700 tabular-nums">
-            {stats.activeLoans + stats.pendingRequests}
+            {stats.pendingRequests + stats.awaitingPickupCount}
           </div>
           <span className="text-xs text-amber-800/80 tabular-nums">
-            กำลังยืม {stats.activeLoans} · รออนุมัติ {stats.pendingRequests}
+            รอ {stats.pendingRequests} ใบ · รอรับ {stats.awaitingPickupCount} ชิ้น
           </span>
         </div>
 
@@ -159,27 +189,24 @@ export function AdminDashboardView({
         </div>
       </div>
 
-      {/* Statistics Dashboard Section: Status Ratio + Due Alerts + Top 5 Most Borrowed */}
+      {/* Statistics Dashboard Section */}
       <section aria-label="สถิติและการแจ้งเตือนอุปกรณ์" className="grid grid-cols-1 lg:grid-cols-12 gap-5">
         {/* Equipment Status Proportion Card */}
         <div className="lg:col-span-7 bg-white border border-slate-200 rounded-2xl p-5 flex flex-col justify-between gap-5">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[#EFFAF7] text-[#0D7A6E] flex items-center justify-center">
-                <BarChart3 className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                  สัดส่วนสถานะอุปกรณ์ในคลัง
-                </h2>
-                <p className="text-xs text-slate-500">
-                  ภาพรวมความพร้อมใช้งานจากทั้งหมด {analytics.statusBreakdown.total} รายการ
-                </p>
-              </div>
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#EFFAF7] text-[#0D7A6E] flex items-center justify-center">
+              <BarChart3 className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                สัดส่วนสถานะอุปกรณ์ในคลัง
+              </h2>
+              <p className="text-xs text-slate-500">
+                ภาพรวมความพร้อมใช้งานจากทั้งหมด {analytics.statusBreakdown.total} รายการ
+              </p>
             </div>
           </div>
 
-          {/* Stacked Proportion Bar */}
           <div className="space-y-4">
             <div
               className="w-full h-3.5 rounded-full bg-slate-100 overflow-hidden"
@@ -291,11 +318,11 @@ export function AdminDashboardView({
                 <h2 className="text-sm sm:text-base font-bold text-slate-900">
                   แจ้งเตือนใกล้ครบกำหนด / เกินกำหนด
                 </h2>
-                <p className="text-xs text-slate-500">ติดตามอุปกรณ์ครบกำหนดภายใน 2 วัน</p>
+                <p className="text-xs text-slate-500">ติดตามของค้างคืนครบกำหนดภายใน 2 วัน</p>
               </div>
             </div>
             <span className="text-xs font-semibold text-slate-500 tabular-nums">
-              {analytics.dueAlerts.length} รายการ
+              {analytics.dueAlerts.length} ชิ้น
             </span>
           </div>
 
@@ -308,7 +335,7 @@ export function AdminDashboardView({
             </div>
           ) : (
             <div className="space-y-2.5 max-h-56 overflow-y-auto pr-0.5">
-              {analytics.dueAlerts.map(({ record, severity, daysDiff }) => {
+              {analytics.dueAlerts.map(({ request, item, severity, daysDiff }) => {
                 const isOver = severity === 'overdue';
                 const badgeText = isOver
                   ? `เกินกำหนด ${Math.abs(daysDiff)} วัน`
@@ -317,7 +344,7 @@ export function AdminDashboardView({
                     : `เหลือ ${daysDiff} วัน`;
                 return (
                   <div
-                    key={record.id}
+                    key={item.id}
                     className={`p-3 rounded-xl border flex items-center justify-between gap-3 ${
                       isOver
                         ? 'bg-rose-50/70 border-rose-200'
@@ -327,7 +354,7 @@ export function AdminDashboardView({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-900 truncate">
-                          {record.equipmentName}
+                          {item.equipmentName}
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
@@ -340,15 +367,15 @@ export function AdminDashboardView({
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-600 truncate mt-0.5">
-                        {record.borrowerName} · กำหนดคืน {formatThaiDate(record.dueDate)}
+                        {request.requestCode} · {request.borrowerName} · คืน {formatThaiDate(request.dueDate)}
                       </div>
                     </div>
                     <button
                       type="button"
-                      onClick={() => onRequestReturn(record)}
+                      onClick={() => onRequestReturnItem(request, item)}
                       className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 hover:border-[#0D7A6E] hover:text-[#0D7A6E] text-[11px] font-semibold text-slate-700 whitespace-nowrap shrink-0 transition-colors"
                     >
-                      รับคืน
+                      รับคืนของ
                     </button>
                   </div>
                 );
@@ -359,17 +386,15 @@ export function AdminDashboardView({
 
         {/* Top 5 Most Borrowed Equipment */}
         <div className="lg:col-span-12 bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2.5">
-              <span className="w-8 h-8 rounded-xl bg-[#EFFAF7] text-[#0D7A6E] flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" aria-hidden="true" />
-              </span>
-              <div>
-                <h2 className="text-sm sm:text-base font-bold text-slate-900">
-                  อุปกรณ์ที่ถูกยืมบ่อยที่สุด 5 อันดับแรก
-                </h2>
-                <p className="text-xs text-slate-500">จัดอันดับจากสถิติจำนวนครั้งที่ถูกยืมสะสม</p>
-              </div>
+          <div className="flex items-center gap-2.5">
+            <span className="w-8 h-8 rounded-xl bg-[#EFFAF7] text-[#0D7A6E] flex items-center justify-center">
+              <TrendingUp className="w-4 h-4" aria-hidden="true" />
+            </span>
+            <div>
+              <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                อุปกรณ์ที่ถูกยืมบ่อยที่สุด 5 อันดับแรก
+              </h2>
+              <p className="text-xs text-slate-500">จัดอันดับจากสถิติจำนวนครั้งที่จ่ายออกไปใช้งานจริง</p>
             </div>
           </div>
 
@@ -430,73 +455,60 @@ export function AdminDashboardView({
         </div>
       </section>
 
-      {/* Return Pending Spotlight */}
-      {returnPendingRecords.length > 0 && (
-        <section aria-labelledby="admin-return-pending-heading" className="space-y-3">
+      {/* Awaiting Pickup Spotlight (Step 2: Approved -> Waiting Dispatch) */}
+      {awaitingPickupRows.length > 0 && (
+        <section aria-labelledby="admin-awaiting-pickup-heading" className="space-y-3">
           <div className="flex items-center justify-between">
             <h2
-              id="admin-return-pending-heading"
+              id="admin-awaiting-pickup-heading"
               className="text-base sm:text-lg font-bold text-indigo-950"
             >
-              อุปกรณ์รอตรวจรับคืน
+              อนุมัติแล้ว · รอผู้ยืมมารับของ
             </h2>
             <span className="text-xs sm:text-sm font-medium text-indigo-700 tabular-nums">
-              {returnPendingRecords.length} รายการ
+              {awaitingPickupRows.length} ชิ้น
             </span>
           </div>
 
-          <div
-            className={`grid grid-cols-1 gap-4 ${
-              returnPendingRecords.length === 1
-                ? 'md:grid-cols-2'
-                : 'md:grid-cols-2 lg:grid-cols-3'
-            }`}
-          >
-            {returnPendingRecords.map((rec) => (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {awaitingPickupRows.map(({ request, item }) => (
               <article
-                key={rec.id}
-                className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
+                key={item.id}
+                className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-4 flex flex-col justify-between gap-3.5"
               >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3 min-w-0">
-                      <EquipmentIcon category={rec.equipmentCategory} size="sm" />
+                      <EquipmentIcon category={item.equipmentCategory} size="sm" />
                       <div className="min-w-0">
                         <h3 className="text-sm font-bold text-slate-900 truncate">
-                          {rec.equipmentName}
+                          {item.equipmentName}
                         </h3>
                         <p className="text-xs text-slate-500 font-mono tabular-nums">
-                          {rec.requestCode} · {rec.equipmentCode}
+                          {request.requestCode} · {item.equipmentCode}
                         </p>
                       </div>
                     </div>
-                    <BorrowStatusLabel
-                      status={rec.status}
-                      overdue={isOverdue(rec.dueDate, rec.status, todayIso)}
-                    />
+                    <BorrowItemStatusLabel status={item.status} />
                   </div>
 
                   <div className="bg-white/90 border border-indigo-100 rounded-xl p-3 space-y-1 text-xs text-slate-600">
                     <div className="font-semibold text-slate-800">
-                      {rec.borrowerName} · {rec.department}
+                      {request.borrowerName} · {request.department}
                     </div>
                     <div className="tabular-nums">
-                      กำหนดคืน {formatThaiDate(rec.dueDate)} · โทร {rec.phone}
+                      เริ่มยืม {formatThaiDate(request.borrowDate)} · โทร {request.phone}
                     </div>
-                    {rec.userReturnNote && (
-                      <div className="text-indigo-800 pt-0.5">
-                        หมายเหตุผู้ยืม: {rec.userReturnNote}
-                      </div>
-                    )}
                   </div>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => onRequestReturn(rec)}
-                  className="w-full h-10 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold transition-colors"
+                  onClick={() => onDispatchItem(request, item)}
+                  className="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  ยืนยันรับคืน
+                  <PackageCheck className="w-4 h-4" aria-hidden="true" />
+                  จ่ายของแล้ว
                 </button>
               </article>
             ))}
@@ -504,159 +516,178 @@ export function AdminDashboardView({
         </section>
       )}
 
-      {/* Pending Requests Grid */}
+      {/* Pending Grouped Requests Grid */}
       <section aria-labelledby="admin-pending-heading" className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 id="admin-pending-heading" className="text-base sm:text-lg font-bold text-slate-900">
-            คำขอยืมรออนุมัติ
+            ใบคำขอยืมรออนุมัติ
           </h2>
           <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
-            {pendingRecords.length} รายการ
+            {pendingRequests.length} ใบคำขอ
           </span>
         </div>
 
-        {pendingRecords.length === 0 ? (
+        {pendingRequests.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
-            ไม่มีคำขอยืมที่รออนุมัติในขณะนี้
+            ไม่มีใบคำขอยืมที่รออนุมัติในขณะนี้
           </div>
         ) : (
-          <div
-            className={`grid grid-cols-1 gap-4 ${
-              pendingRecords.length <= 2
-                ? 'md:grid-cols-2'
-                : 'md:grid-cols-2 lg:grid-cols-3'
-            }`}
-          >
-            {pendingRecords.map((rec) => (
-              <article
-                key={rec.id}
-                className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
-              >
-                <div className="space-y-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <EquipmentIcon category={rec.equipmentCategory} size="sm" />
-                      <div className="min-w-0">
-                        <h3 className="text-sm font-bold text-slate-900 truncate">
-                          {rec.equipmentName}
-                        </h3>
-                        <p className="text-xs text-slate-500 font-mono tabular-nums">
-                          {rec.requestCode} · {rec.equipmentCode}
-                        </p>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {pendingRequests.map((req) => {
+              const summary = getRequestSummary(req, todayIso);
+              return (
+                <article
+                  key={req.id}
+                  className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-bold text-slate-900 tabular-nums">
+                            {req.requestCode}
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-[11px] font-semibold">
+                            <Package className="w-3 h-3 text-[#0D7A6E]" aria-hidden="true" />
+                            {summary.total} ชิ้น
+                          </span>
+                        </div>
+                        <BorrowRequestStatusBadge
+                          status={summary.status}
+                          text={summary.statusText}
+                        />
                       </div>
                     </div>
-                    <BorrowStatusLabel status={rec.status} />
+
+                    <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-xs text-slate-600">
+                      <div className="font-semibold text-slate-800">
+                        {req.borrowerName} · {req.department}
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="tabular-nums">{req.phone}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span className="truncate">{req.usageLocation}</span>
+                      </div>
+                      <div className="flex items-center gap-1.5 tabular-nums">
+                        <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                        <span>
+                          {formatThaiDate(req.borrowDate)} – {formatThaiDate(req.dueDate)}
+                        </span>
+                      </div>
+                      <div className="pt-1 border-t border-slate-200/70 text-[11px] text-slate-700 space-y-0.5">
+                        {req.items.slice(0, 3).map((item) => (
+                          <div key={item.id} className="truncate">
+                            • [{item.equipmentCode}] {item.equipmentName}
+                          </div>
+                        ))}
+                        {req.items.length > 3 && (
+                          <div className="text-slate-400">
+                            และอีก {req.items.length - 3} รายการ...
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
 
-                  <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-xs text-slate-600">
-                    <div className="font-semibold text-slate-800">
-                      {rec.borrowerName} · {rec.department}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => onRequestRejectEntire(req)}
+                        className="h-9 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                        ไม่อนุมัติ
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onApproveEntireRequest(req)}
+                        className="h-9 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                      >
+                        <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                        อนุมัติทั้งใบ
+                      </button>
                     </div>
-                    <div className="flex items-center gap-1.5">
-                      <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="tabular-nums">{rec.phone}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span className="truncate">{rec.usageLocation}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 tabular-nums">
-                      <Calendar className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                      <span>
-                        {formatThaiDate(rec.borrowDate)} – {formatThaiDate(rec.dueDate)}
-                      </span>
-                    </div>
-                    <p className="text-slate-500 line-clamp-2 pt-0.5">{rec.purpose}</p>
+                    {req.items.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={onGoRequests}
+                        className="w-full h-8 rounded-lg text-[11px] font-semibold text-[#0D7A6E] hover:bg-[#EFFAF7] transition-colors"
+                      >
+                        พิจารณาอนุมัติแยกเป็นรายชิ้น →
+                      </button>
+                    )}
                   </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={() => onReject(rec.id)}
-                    className="h-9 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 hover:text-rose-700 text-xs font-semibold text-slate-600 inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <X className="w-3.5 h-3.5" aria-hidden="true" />
-                    ไม่อนุมัติ
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onApprove(rec.id)}
-                    className="h-9 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
-                  >
-                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                    อนุมัติ
-                  </button>
-                </div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
         )}
       </section>
 
-      {/* Active Loans: Mobile Card List (< md) + Full-Width Desktop Table (md+) */}
+      {/* Active Dispatched Loans */}
       <section aria-labelledby="admin-active-loans-heading" className="space-y-3">
         <div className="flex items-center justify-between">
           <h2
             id="admin-active-loans-heading"
             className="text-base sm:text-lg font-bold text-slate-900"
           >
-            รายการที่กำลังถูกยืมอยู่
+            อุปกรณ์ที่จ่ายออกไปแล้ว (กำลังถูกยืมอยู่)
           </h2>
           <span className="text-xs sm:text-sm text-slate-500 tabular-nums">
-            {activeRecords.length} รายการ
+            {activeLoanRows.length} ชิ้น
           </span>
         </div>
 
-        {activeRecords.length === 0 ? (
+        {activeLoanRows.length === 0 ? (
           <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center text-sm text-slate-500">
-            ไม่มีรายการอุปกรณ์ที่กำลังถูกยืม
+            ไม่มีอุปกรณ์ที่กำลังถูกยืมใช้งานอยู่
           </div>
         ) : (
           <>
             {/* Mobile Card List */}
             <div className="md:hidden space-y-3">
-              {activeRecords.map((rec) => {
-                const overdue = isOverdue(rec.dueDate, rec.status, todayIso);
-                const isReturnPending = rec.status === BorrowStatus.RETURN_PENDING;
+              {activeLoanRows.map(({ request, item }) => {
+                const overdue = isItemOverdue(request.dueDate, item.status, todayIso);
                 return (
                   <article
-                    key={rec.id}
+                    key={item.id}
                     className={`rounded-2xl border p-4 space-y-3 ${
                       overdue
                         ? 'bg-rose-50/40 border-rose-200'
-                        : isReturnPending
-                          ? 'bg-indigo-50/40 border-indigo-200'
-                          : 'bg-white border-slate-200'
+                        : 'bg-white border-slate-200'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2.5">
                       <div className="flex items-center gap-3 min-w-0">
-                        <EquipmentIcon category={rec.equipmentCategory} size="sm" />
+                        <EquipmentIcon category={item.equipmentCategory} size="sm" />
                         <div className="min-w-0">
                           <h3 className="text-sm font-bold text-slate-900 truncate">
-                            {rec.equipmentName}
+                            {item.equipmentName}
                           </h3>
                           <p className="text-xs text-slate-500 font-mono tabular-nums">
-                            {rec.requestCode} · {rec.equipmentCode}
+                            {request.requestCode} · {item.equipmentCode}
                           </p>
                         </div>
                       </div>
-                      <BorrowStatusLabel status={rec.status} overdue={overdue} />
+                      <BorrowItemStatusLabel status={item.status} overdue={overdue} />
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
                       <div className="font-semibold text-slate-900">
-                        {rec.borrowerName}{' '}
-                        <span className="font-normal text-slate-500">· {rec.department}</span>
+                        {request.borrowerName}{' '}
+                        <span className="font-normal text-slate-500">· {request.department}</span>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 tabular-nums">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                        <span className="tabular-nums">{rec.phone}</span>
+                        <span>{request.phone}</span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
-                        <span className="truncate">{rec.usageLocation}</span>
+                        <span className="truncate">{request.usageLocation}</span>
                       </div>
                       <div
                         className={`flex items-center gap-1.5 tabular-nums font-medium ${
@@ -664,95 +695,89 @@ export function AdminDashboardView({
                         }`}
                       >
                         <Clock className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>กำหนดคืน {formatThaiDate(rec.dueDate)}</span>
+                        <span>
+                          รับของ {formatThaiDate(item.dispatchedDate)} · กำหนดคืน{' '}
+                          {formatThaiDate(request.dueDate)}
+                        </span>
                       </div>
                     </div>
 
                     <button
                       type="button"
-                      onClick={() => onRequestReturn(rec)}
-                      className={`w-full h-10 rounded-xl text-xs font-semibold transition-colors ${
-                        isReturnPending
-                          ? 'bg-[#0D7A6E] hover:bg-[#0A6359] text-white'
-                          : 'bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-[#0D7A6E]'
-                      }`}
+                      onClick={() => onRequestReturnItem(request, item)}
+                      className="w-full h-10 rounded-xl bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] inline-flex items-center justify-center gap-1.5 transition-colors"
                     >
-                      {isReturnPending ? 'ยืนยันรับคืน' : 'รับคืนอุปกรณ์'}
+                      <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                      รับคืนของ
                     </button>
                   </article>
                 );
               })}
             </div>
 
-            {/* Desktop Full-Width Readable Table */}
+            {/* Desktop Table */}
             <div className="hidden md:block bg-white border border-slate-200 rounded-2xl overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-xs font-semibold text-slate-500">
-                      <th className="py-3.5 px-4">รหัสคำขอ</th>
+                      <th className="py-3.5 px-4">เลขที่ใบยืม</th>
                       <th className="py-3.5 px-4">อุปกรณ์</th>
                       <th className="py-3.5 px-4">ผู้ยืม / หน่วยงาน</th>
-                      <th className="py-3.5 px-4">สถานที่ใช้งาน</th>
+                      <th className="py-3.5 px-4">วันที่รับของ</th>
                       <th className="py-3.5 px-4">กำหนดคืน</th>
                       <th className="py-3.5 px-4">สถานะ</th>
                       <th className="py-3.5 px-4 text-right">การจัดการ</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 text-sm">
-                    {activeRecords.map((rec) => {
-                      const overdue = isOverdue(rec.dueDate, rec.status, todayIso);
-                      const isReturnPending = rec.status === BorrowStatus.RETURN_PENDING;
+                    {activeLoanRows.map(({ request, item }) => {
+                      const overdue = isItemOverdue(request.dueDate, item.status, todayIso);
                       return (
                         <tr
-                          key={rec.id}
+                          key={item.id}
                           className={`transition-colors ${
                             overdue
                               ? 'bg-rose-50/35 hover:bg-rose-50/60'
-                              : isReturnPending
-                                ? 'bg-indigo-50/40 hover:bg-indigo-50/70'
-                                : 'hover:bg-slate-50/60'
+                              : 'hover:bg-slate-50/60'
                           }`}
                         >
                           <td className="py-3.5 px-4 font-mono text-xs text-slate-600 tabular-nums whitespace-nowrap">
-                            {rec.requestCode}
+                            {request.requestCode}
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-slate-900">{rec.equipmentName}</div>
-                            <div className="text-xs text-slate-400 tabular-nums">
-                              รหัส {rec.equipmentCode}
+                            <div className="font-semibold text-slate-900">{item.equipmentName}</div>
+                            <div className="text-xs text-slate-400 font-mono tabular-nums">
+                              {item.equipmentCode}
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-slate-900">{rec.borrowerName}</div>
+                            <div className="font-medium text-slate-900">{request.borrowerName}</div>
                             <div className="text-xs text-slate-500">
-                              {rec.department} · {rec.phone}
+                              {request.department} · {request.phone}
                             </div>
                           </td>
-                          <td className="py-3.5 px-4 text-xs text-slate-600">
-                            {rec.usageLocation}
+                          <td className="py-3.5 px-4 text-xs text-slate-600 tabular-nums whitespace-nowrap">
+                            {formatThaiDate(item.dispatchedDate)}
                           </td>
                           <td
                             className={`py-3.5 px-4 text-xs font-medium tabular-nums whitespace-nowrap ${
                               overdue ? 'text-rose-700 font-semibold' : 'text-slate-700'
                             }`}
                           >
-                            {formatThaiDate(rec.dueDate)}
+                            {formatThaiDate(request.dueDate)}
                           </td>
                           <td className="py-3.5 px-4">
-                            <BorrowStatusLabel status={rec.status} overdue={overdue} />
+                            <BorrowItemStatusLabel status={item.status} overdue={overdue} />
                           </td>
                           <td className="py-3.5 px-4 text-right whitespace-nowrap">
                             <button
                               type="button"
-                              onClick={() => onRequestReturn(rec)}
-                              className={`h-8 px-3.5 rounded-lg text-xs font-semibold transition-colors ${
-                                isReturnPending
-                                  ? 'bg-[#0D7A6E] hover:bg-[#0A6359] text-white'
-                                  : 'bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-[#0D7A6E]'
-                              }`}
+                              onClick={() => onRequestReturnItem(request, item)}
+                              className="h-8 px-3 rounded-lg bg-[#EFFAF7] border border-[#B5E5DA] hover:bg-[#0D7A6E] hover:text-white text-xs font-semibold text-[#0D7A6E] inline-flex items-center gap-1.5 transition-colors"
                             >
-                              {isReturnPending ? 'ยืนยันรับคืน' : 'รับคืนอุปกรณ์'}
+                              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                              รับคืนของ
                             </button>
                           </td>
                         </tr>

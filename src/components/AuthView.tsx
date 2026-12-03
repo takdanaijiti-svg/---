@@ -59,7 +59,9 @@ export function AuthView({
   const [regDepartment, setRegDepartment] = useState(HOSPITAL_DEPARTMENTS[0]);
   const [regCustomDepartment, setRegCustomDepartment] = useState('');
   const [regPhone, setRegPhone] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [showRegPassword, setShowRegPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [authError, setAuthError] = useState('');
@@ -138,6 +140,7 @@ export function AuthView({
       name: regName,
       email,
       password,
+      confirmPassword,
       department: regDepartment,
       customDepartment: regCustomDepartment,
       phone: regPhone,
@@ -871,6 +874,69 @@ export function AuthView({
 
                         {errors.password && (
                           <p className="text-xs text-rose-600 mt-1">{errors.password}</p>
+                        )}
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="reg-confirm-password"
+                          className="block text-xs font-medium text-slate-700 mb-1"
+                        >
+                          ยืนยันรหัสผ่าน (Confirm Password)
+                        </label>
+                        <div className="relative">
+                          <input
+                            id="reg-confirm-password"
+                            type={showConfirmPassword ? 'text' : 'password'}
+                            autoComplete="new-password"
+                            value={confirmPassword}
+                            onChange={(e) => {
+                              setConfirmPassword(e.target.value);
+                              if (errors.confirmPassword) {
+                                setErrors((prev) => {
+                                  const next = { ...prev };
+                                  delete next.confirmPassword;
+                                  return next;
+                                });
+                              }
+                            }}
+                            placeholder="กรอกรหัสผ่านเดิมอีกครั้งเพื่อยืนยัน"
+                            className={`w-full h-11 pl-3.5 pr-11 rounded-xl border text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                              errors.confirmPassword
+                                ? 'border-rose-400'
+                                : confirmPassword && password === confirmPassword
+                                  ? 'border-emerald-400'
+                                  : 'border-slate-200'
+                            }`}
+                          />
+                          <button
+                            type="button"
+                            aria-label={
+                              showConfirmPassword ? 'ซ่อนยืนยันรหัสผ่าน' : 'แสดงยืนยันรหัสผ่าน'
+                            }
+                            onClick={() => setShowConfirmPassword((prev) => !prev)}
+                            className="absolute right-1 top-1/2 -translate-y-1/2 w-9 h-9 flex items-center justify-center text-slate-400 hover:text-slate-600 rounded-lg"
+                          >
+                            {showConfirmPassword ? (
+                              <EyeOff className="w-4 h-4" />
+                            ) : (
+                              <Eye className="w-4 h-4" />
+                            )}
+                          </button>
+                        </div>
+                        {confirmPassword && !errors.confirmPassword && (
+                          <p
+                            className={`text-[11px] mt-1 font-medium ${
+                              password === confirmPassword ? 'text-emerald-700' : 'text-rose-600'
+                            }`}
+                          >
+                            {password === confirmPassword
+                              ? 'รหัสผ่านตรงกัน'
+                              : 'รหัสผ่านยังไม่ตรงกัน'}
+                          </p>
+                        )}
+                        {errors.confirmPassword && (
+                          <p className="text-xs text-rose-600 mt-1">{errors.confirmPassword}</p>
                         )}
                       </div>
 

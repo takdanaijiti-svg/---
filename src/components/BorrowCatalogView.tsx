@@ -18,6 +18,7 @@ interface BorrowCatalogViewProps {
   user: UserAccount;
   equipment: EquipmentItem[];
   categories: CategoryItem[];
+  todayIso: string;
   defaultBorrowDate: string;
   defaultDueDate: string;
   onSubmitBorrow: (payload: {
@@ -38,6 +39,7 @@ export function BorrowCatalogView({
   user,
   equipment,
   categories,
+  todayIso,
   defaultBorrowDate,
   defaultDueDate,
   onSubmitBorrow,
@@ -162,6 +164,7 @@ export function BorrowCatalogView({
       dueDate,
       purpose,
       selectedEquipmentIds: validIds,
+      todayIso,
     });
 
     if (!validation.valid) {
@@ -616,7 +619,7 @@ export function BorrowCatalogView({
               )}
             </div>
 
-            {/* Borrow Date */}
+            {/* Borrow Date (Date only, min = today) */}
             <div>
               <label
                 htmlFor="borrow-date"
@@ -628,20 +631,36 @@ export function BorrowCatalogView({
                 id="borrow-date"
                 type="date"
                 autoComplete="off"
+                min={todayIso}
                 value={borrowDate}
-                onChange={(e) => setBorrowDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                onChange={(e) => {
+                  const nextBorrow = e.target.value;
+                  setBorrowDate(nextBorrow);
+                  if (nextBorrow && dueDate && dueDate < nextBorrow) {
+                    setDueDate(nextBorrow);
+                  }
+                  if (errors.borrowDate) {
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.borrowDate;
+                      return next;
+                    });
+                  }
+                }}
+                className={`w-full h-11 px-3 rounded-xl bg-white border text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                  errors.borrowDate ? 'border-rose-400' : 'border-slate-200'
+                }`}
               />
               <p className="text-xs text-slate-500 mt-1 flex items-center gap-1 tabular-nums">
                 <Calendar className="w-3 h-3" aria-hidden="true" />
-                {formatThaiDate(borrowDate)}
+                {formatThaiDate(borrowDate)} (เลือกได้ตั้งแต่วันนี้เป็นต้นไป)
               </p>
               {errors.borrowDate && (
                 <p className="text-xs text-rose-600 mt-1">{errors.borrowDate}</p>
               )}
             </div>
 
-            {/* Due Date */}
+            {/* Due Date (Date only, min = borrowDate or today) */}
             <div>
               <label
                 htmlFor="due-date"
@@ -654,9 +673,20 @@ export function BorrowCatalogView({
                 type="date"
                 autoComplete="off"
                 value={dueDate}
-                min={borrowDate}
-                onChange={(e) => setDueDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+                min={borrowDate && borrowDate >= todayIso ? borrowDate : todayIso}
+                onChange={(e) => {
+                  setDueDate(e.target.value);
+                  if (errors.dueDate) {
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.dueDate;
+                      return next;
+                    });
+                  }
+                }}
+                className={`w-full h-11 px-3 rounded-xl bg-white border text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E] ${
+                  errors.dueDate ? 'border-rose-400' : 'border-slate-200'
+                }`}
               />
               <p className="text-xs text-slate-500 mt-1 flex items-center gap-1 tabular-nums">
                 <Calendar className="w-3 h-3" aria-hidden="true" />
@@ -695,16 +725,17 @@ export function BorrowCatalogView({
         {/* Submit Bar */}
         <div className="pt-2 border-t border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <p className="text-xs text-slate-500">
-            คำขอจะถูกส่งในสถานะ <strong className="text-slate-700">&quot;รออนุมัติ&quot;</strong>{' '}
-            เพื่อรอเจ้าหน้าที่โสตทัศนศึกษาตรวจสอบก่อนรับอุปกรณ์
+            อุปกรณ์ที่เลือกทั้งหมดจะถูกบันทึกเป็น{' '}
+            <strong className="text-slate-700">1 ใบคำขอยืม</strong> ในสถานะ{' '}
+            <strong className="text-slate-700">&quot;รออนุมัติ&quot;</strong> เพื่อรอเจ้าหน้าที่ตรวจสอบ
           </p>
           <button
             type="submit"
-            className="w-full sm:w-auto sm:min-w-[220px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors shrink-0 tabular-nums"
+            className="w-full sm:w-auto sm:min-w-[230px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors shrink-0 tabular-nums"
           >
             {selectedItems.length > 1
-              ? `ส่งคำขอยืม (${selectedItems.length} รายการ)`
-              : 'ส่งคำขอยืม'}
+              ? `ส่งใบคำขอยืม (${selectedItems.length} ชิ้น)`
+              : 'ส่งใบคำขอยืม'}
           </button>
         </div>
       </form>

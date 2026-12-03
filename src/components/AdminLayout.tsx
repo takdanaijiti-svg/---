@@ -3,6 +3,7 @@ import {
   Boxes,
   ChevronDown,
   ClipboardList,
+  FileSpreadsheet,
   History,
   LayoutDashboard,
   LogOut,
@@ -54,15 +55,21 @@ const ADMIN_NAV_ITEMS: {
     icon: <Boxes className="w-5 h-5" />,
   },
   {
+    id: 'reports',
+    label: 'รายงาน (4 รูปแบบ)',
+    mobileLabel: 'รายงาน',
+    icon: <FileSpreadsheet className="w-5 h-5" />,
+  },
+  {
     id: 'history',
-    label: 'ประวัติและรายงาน',
+    label: 'ประวัติการยืม-คืน',
     mobileLabel: 'ประวัติ',
     icon: <History className="w-5 h-5" />,
   },
   {
     id: 'users',
     label: 'จัดการผู้ใช้งาน',
-    mobileLabel: 'ผู้ใช้งาน',
+    mobileLabel: 'ผู้ใช้',
     icon: <Users className="w-5 h-5" />,
   },
 ];

@@ -29,7 +29,7 @@ export function MobileBottomDock({
       className="md:hidden fixed bottom-3 left-3 right-3 z-40 pb-safe pointer-events-none"
     >
       <div className="pointer-events-auto max-w-md mx-auto flex justify-center items-center relative transition-all duration-[450ms] ease-in-out w-full">
-        <div className="border border-solid border-[#0D7A6E]/25 w-full ease-in-out duration-500 rounded-2xl flex items-center p-1.5 gap-1 shadow-lg shadow-[#0D7A6E]/15 bg-white/95 backdrop-blur-md">
+        <div className="border border-solid border-[#0D7A6E]/25 w-full ease-in-out duration-500 rounded-2xl flex items-center p-1 gap-0.5 shadow-lg shadow-[#0D7A6E]/15 bg-white/95 backdrop-blur-md">
           {items.map((item) => {
             const isActive = activeId === item.id;
             const inputId = `${name}-${item.id}`;
@@ -37,7 +37,7 @@ export function MobileBottomDock({
               <label
                 key={item.id}
                 htmlFor={inputId}
-                className="has-[:checked]:shadow-md has-[:checked]:shadow-[#0D7A6E]/15 has-[:checked]:bg-[#EFFAF7] has-[:checked]:border-[#0D7A6E]/30 has-[:checked]:border relative flex-1 min-w-0 h-16 px-1 py-2 ease-in-out duration-300 border border-transparent group flex flex-col gap-1.5 items-center justify-center text-slate-500 rounded-xl cursor-pointer select-none"
+                className="has-[:checked]:shadow-md has-[:checked]:shadow-[#0D7A6E]/15 has-[:checked]:bg-[#EFFAF7] has-[:checked]:border-[#0D7A6E]/30 has-[:checked]:border relative flex-1 min-w-0 h-15 px-0.5 py-2 ease-in-out duration-300 border border-transparent group flex flex-col gap-1 items-center justify-center text-slate-500 rounded-xl cursor-pointer select-none"
               >
                 <input
                   id={inputId}
@@ -47,14 +47,14 @@ export function MobileBottomDock({
                   onChange={() => onSelect(item.id)}
                   className="sr-only peer/expand"
                 />
-                <span className="relative flex items-center justify-center text-slate-500 group-hover:scale-125 group-hover:text-[#0D7A6E] peer-checked/expand:text-[#0D7A6E] peer-checked/expand:scale-125 ease-in-out duration-300">
+                <span className="relative flex items-center justify-center text-slate-500 group-hover:scale-110 group-hover:text-[#0D7A6E] peer-checked/expand:text-[#0D7A6E] peer-checked/expand:scale-110 ease-in-out duration-300">
                   {item.icon}
                 </span>
-                <span className="text-[10px] leading-none whitespace-nowrap font-medium text-slate-500 group-hover:text-[#0D7A6E] peer-checked/expand:text-[#0D7A6E] peer-checked/expand:font-semibold transition-colors duration-300">
+                <span className="text-[10px] leading-none whitespace-nowrap font-medium text-slate-500 group-hover:text-[#0D7A6E] peer-checked/expand:text-[#0D7A6E] peer-checked/expand:font-semibold transition-colors duration-300 truncate max-w-full">
                   {item.label}
                 </span>
                 {item.badgeCount !== undefined && item.badgeCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-xs">
+                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center tabular-nums shadow-xs">
                     {item.badgeCount}
                   </span>
                 )}

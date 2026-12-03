@@ -1,8 +1,10 @@
 import type { User } from '@supabase/supabase-js';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
-  BorrowRecord,
-  BorrowStatus,
+  BorrowItemStatus,
+  BorrowRequest,
+  BorrowRequestItem,
+  BorrowRequestStatus,
   CategoryItem,
   EquipmentItem,
   EquipmentStatus,
@@ -10,6 +12,11 @@ import {
   UserAccount,
   UserRole,
 } from '../types/equipment';
+import {
+  datesOverlap,
+  deriveRequestStatus,
+  normalizeIsoDate,
+} from '../utils/borrowLogic';
 
 function requireSupabase() {
   if (!isSupabaseConfigured || !supabase) {
@@ -43,6 +50,12 @@ export function translateSupabaseError(error: unknown, fallbackMessage: string):
   }
   if (lower.includes('row-level security') || lower.includes('permission denied')) {
     return 'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้ กรุณาติดต่อผู้ดูแลระบบ';
+  }
+  if (
+    lower.includes('borrow_requests') &&
+    (lower.includes('does not exist') || lower.includes('schema cache'))
+  ) {
+    return 'ยังไม่ได้สร้างตาราง borrow_requests และ borrow_request_items ในฐานข้อมูล กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor';
   }
   if (lower.includes('duplicate key')) {
     if (
@@ -98,29 +111,60 @@ interface RawUserRow {
   role?: string | null;
 }
 
-interface RawBorrowRecordRow {
+interface RawBorrowRequestItemRow {
+  id: string | number;
+  request_id: string | number;
+  equipment_id: string | number;
+  status: string;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  reject_reason?: string | null;
+  dispatched_at?: string | null;
+  dispatched_by?: string | null;
+  actual_return_date?: string | null;
+  return_condition?: string | null;
+  admin_return_note?: string | null;
+  equipment?: RawEquipmentRow | RawEquipmentRow[] | null;
+}
+
+interface RawBorrowRequestRow {
   id: string | number;
   request_code?: string | null;
   user_id?: string | null;
-  borrower_id?: string | null;
-  equipment_id: string | number;
   location?: string | null;
   usage_location?: string | null;
   purpose?: string | null;
   borrow_date: string;
   return_due_date?: string | null;
   due_date?: string | null;
+  status?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
+  dispatched_at?: string | null;
+  dispatched_by?: string | null;
   actual_return_date?: string | null;
-  returned_date?: string | null;
+  reject_reason?: string | null;
+  created_at?: string | null;
+  users?: RawUserRow | RawUserRow[] | null;
+  borrow_request_items?: RawBorrowRequestItemRow[] | null;
+}
+
+interface RawLegacyBorrowRecordRow {
+  id: string | number;
+  request_code?: string | null;
+  user_id?: string | null;
+  equipment_id: string | number;
+  location?: string | null;
+  purpose?: string | null;
+  borrow_date: string;
+  return_due_date?: string | null;
+  actual_return_date?: string | null;
   status: string;
   return_condition?: string | null;
-  user_return_note?: string | null;
   admin_return_note?: string | null;
-  return_note?: string | null;
   created_at?: string | null;
   equipment?: RawEquipmentRow | RawEquipmentRow[] | null;
   users?: RawUserRow | RawUserRow[] | null;
-  borrower?: RawUserRow | RawUserRow[] | null;
 }
 
 export function parseDbId(id: string | number): string | number {
@@ -163,6 +207,33 @@ export function normalizeEquipmentStatus(raw: unknown): EquipmentStatus {
     return EquipmentStatus.DAMAGED;
   }
   return EquipmentStatus.AVAILABLE;
+}
+
+export function normalizeBorrowItemStatus(raw: unknown): BorrowItemStatus {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (value === BorrowItemStatus.PENDING || value === 'รออนุมัติ') {
+    return BorrowItemStatus.PENDING;
+  }
+  if (value === BorrowItemStatus.APPROVED || value === 'อนุมัติแล้ว') {
+    return BorrowItemStatus.APPROVED;
+  }
+  if (
+    value === BorrowItemStatus.DISPATCHED ||
+    value === 'active' ||
+    value === 'return_pending' ||
+    value === 'borrowed' ||
+    value === 'จ่ายของแล้ว' ||
+    value === 'กำลังยืม'
+  ) {
+    return BorrowItemStatus.DISPATCHED;
+  }
+  if (value === BorrowItemStatus.RETURNED || value === 'คืนแล้ว') {
+    return BorrowItemStatus.RETURNED;
+  }
+  if (value === BorrowItemStatus.REJECTED || value === 'ไม่อนุมัติ') {
+    return BorrowItemStatus.REJECTED;
+  }
+  return BorrowItemStatus.PENDING;
 }
 
 export function mapCategoryRow(row: RawCategoryRow): CategoryItem {
@@ -209,79 +280,128 @@ export function mapEquipmentRow(row: RawEquipmentRow): EquipmentItem {
   };
 }
 
-export function normalizeBorrowStatus(raw: unknown): BorrowStatus {
-  const value = String(raw ?? '').trim().toLowerCase();
-  if (value === BorrowStatus.PENDING || value === 'รออนุมัติ') {
-    return BorrowStatus.PENDING;
-  }
-  if (
-    value === BorrowStatus.ACTIVE ||
-    value === 'approved' ||
-    value === 'borrowed' ||
-    value === 'กำลังยืม'
-  ) {
-    return BorrowStatus.ACTIVE;
-  }
-  if (value === BorrowStatus.RETURN_PENDING || value === 'รอตรวจรับคืน') {
-    return BorrowStatus.RETURN_PENDING;
-  }
-  if (value === BorrowStatus.RETURNED || value === 'คืนแล้ว') {
-    return BorrowStatus.RETURNED;
-  }
-  if (value === BorrowStatus.REJECTED || value === 'ไม่อนุมัติ') {
-    return BorrowStatus.REJECTED;
-  }
-  return BorrowStatus.PENDING;
-}
-
-export function mapBorrowRecordRow(row: RawBorrowRecordRow): BorrowRecord {
+export function mapBorrowRequestItemRow(
+  row: RawBorrowRequestItemRow
+): BorrowRequestItem {
   const eq = unwrapSingle(row.equipment);
   const cat = eq ? unwrapSingle(eq.categories) : null;
-  const borrower = unwrapSingle(row.users) ?? unwrapSingle(row.borrower);
-  const borrowerName = (borrower?.full_name ?? borrower?.name ?? '').trim() || '-';
   const categoryName = String(cat?.category_name ?? cat?.name ?? '').trim();
-  const resolvedUserId = String(row.user_id ?? row.borrower_id ?? '');
-  const resolvedLocation = String(row.location ?? row.usage_location ?? '').trim() || '-';
-  const resolvedDueDate = String(row.return_due_date ?? row.due_date ?? '');
-  const resolvedReturnedDate = row.actual_return_date ?? row.returned_date ?? undefined;
-
-  const resolvedUserReturnNote = row.user_return_note
-    ? String(row.user_return_note).trim() || undefined
-    : undefined;
-  const rawAdminNote = row.admin_return_note ?? row.return_note;
-  const resolvedAdminReturnNote = rawAdminNote
-    ? String(rawAdminNote).trim() || undefined
-    : undefined;
 
   return {
     id: String(row.id),
-    requestCode: String(row.request_code ?? ''),
+    requestId: String(row.request_id),
     equipmentId: String(row.equipment_id),
     equipmentCode: String(eq?.asset_code ?? eq?.code ?? '').trim() || '-',
     equipmentName: String(eq?.name ?? '').trim() || 'อุปกรณ์โสตทัศนศึกษา',
     equipmentCategory: categoryName || 'อุปกรณ์โสตทัศนศึกษา',
     equipmentLocation: String(eq?.storage_location ?? eq?.location ?? '').trim() || '-',
-    borrowerId: resolvedUserId,
-    borrowerName,
-    department: borrower?.department ?? '-',
-    phone: borrower?.phone ?? '-',
-    usageLocation: resolvedLocation,
-    borrowDate: row.borrow_date,
-    dueDate: resolvedDueDate,
-    returnedDate: resolvedReturnedDate ? String(resolvedReturnedDate) : undefined,
-    purpose: String(row.purpose ?? ''),
-    status: normalizeBorrowStatus(row.status),
-    userReturnNote: resolvedUserReturnNote,
+    status: normalizeBorrowItemStatus(row.status),
+    approvedDate: normalizeIsoDate(row.approved_at),
+    approvedBy: row.approved_by ? String(row.approved_by).trim() || undefined : undefined,
+    rejectReason: row.reject_reason
+      ? String(row.reject_reason).trim() || undefined
+      : undefined,
+    dispatchedDate: normalizeIsoDate(row.dispatched_at),
+    dispatchedBy: row.dispatched_by
+      ? String(row.dispatched_by).trim() || undefined
+      : undefined,
+    returnedDate: normalizeIsoDate(row.actual_return_date),
     returnCondition: row.return_condition
       ? (row.return_condition as ReturnCondition)
       : undefined,
-    returnNote: resolvedAdminReturnNote,
+    returnNote: row.admin_return_note
+      ? String(row.admin_return_note).trim() || undefined
+      : undefined,
   };
 }
 
-export function buildBorrowRecordInsertRow(params: {
+export function mapBorrowRequestRow(row: RawBorrowRequestRow): BorrowRequest {
+  const borrower = unwrapSingle(row.users);
+  const borrowerName = (borrower?.full_name ?? borrower?.name ?? '').trim() || '-';
+  const items = (row.borrow_request_items ?? []).map(mapBorrowRequestItemRow);
+  const derivedStatus =
+    items.length > 0
+      ? deriveRequestStatus(items)
+      : ((row.status as BorrowRequestStatus) || BorrowRequestStatus.PENDING);
+
+  return {
+    id: String(row.id),
+    requestCode: String(row.request_code ?? ''),
+    borrowerId: String(row.user_id ?? ''),
+    borrowerName,
+    department: borrower?.department ?? '-',
+    phone: borrower?.phone ?? '-',
+    usageLocation: String(row.location ?? row.usage_location ?? '').trim() || '-',
+    borrowDate: normalizeIsoDate(row.borrow_date) ?? String(row.borrow_date ?? ''),
+    dueDate:
+      normalizeIsoDate(row.return_due_date ?? row.due_date) ??
+      String(row.return_due_date ?? row.due_date ?? ''),
+    purpose: String(row.purpose ?? ''),
+    status: derivedStatus,
+    createdAt: normalizeIsoDate(row.created_at),
+    approvedDate: normalizeIsoDate(row.approved_at),
+    approvedBy: row.approved_by ? String(row.approved_by).trim() || undefined : undefined,
+    dispatchedDate: normalizeIsoDate(row.dispatched_at),
+    dispatchedBy: row.dispatched_by
+      ? String(row.dispatched_by).trim() || undefined
+      : undefined,
+    returnedDate: normalizeIsoDate(row.actual_return_date),
+    rejectReason: row.reject_reason
+      ? String(row.reject_reason).trim() || undefined
+      : undefined,
+    items,
+  };
+}
+
+function mapLegacyRecordToRequest(row: RawLegacyBorrowRecordRow): BorrowRequest {
+  const eq = unwrapSingle(row.equipment);
+  const cat = eq ? unwrapSingle(eq.categories) : null;
+  const borrower = unwrapSingle(row.users);
+  const status = normalizeBorrowItemStatus(row.status);
+  const item: BorrowRequestItem = {
+    id: String(row.id),
+    requestId: String(row.id),
+    equipmentId: String(row.equipment_id),
+    equipmentCode: String(eq?.asset_code ?? eq?.code ?? '').trim() || '-',
+    equipmentName: String(eq?.name ?? '').trim() || 'อุปกรณ์โสตทัศนศึกษา',
+    equipmentCategory:
+      String(cat?.category_name ?? cat?.name ?? '').trim() || 'อุปกรณ์โสตทัศนศึกษา',
+    equipmentLocation: String(eq?.storage_location ?? eq?.location ?? '').trim() || '-',
+    status,
+    returnedDate: normalizeIsoDate(row.actual_return_date),
+    returnCondition: row.return_condition
+      ? (row.return_condition as ReturnCondition)
+      : undefined,
+    returnNote:
+      status !== BorrowItemStatus.REJECTED && row.admin_return_note
+        ? String(row.admin_return_note).trim()
+        : undefined,
+    rejectReason:
+      status === BorrowItemStatus.REJECTED && row.admin_return_note
+        ? String(row.admin_return_note).trim()
+        : undefined,
+  };
+  return {
+    id: String(row.id),
+    requestCode: String(row.request_code ?? ''),
+    borrowerId: String(row.user_id ?? ''),
+    borrowerName: (borrower?.full_name ?? borrower?.name ?? '').trim() || '-',
+    department: borrower?.department ?? '-',
+    phone: borrower?.phone ?? '-',
+    usageLocation: String(row.location ?? '').trim() || '-',
+    borrowDate: normalizeIsoDate(row.borrow_date) ?? String(row.borrow_date ?? ''),
+    dueDate:
+      normalizeIsoDate(row.return_due_date) ?? String(row.return_due_date ?? ''),
+    purpose: String(row.purpose ?? ''),
+    status: deriveRequestStatus([item]),
+    createdAt: normalizeIsoDate(row.created_at),
+    returnedDate: item.returnedDate,
+    items: [item],
+  };
+}
+
+export function buildBorrowRequestInsertPayload(params: {
   userId: string;
-  equipmentId: string;
   location: string;
   purpose: string;
   borrowDate: string;
@@ -290,13 +410,24 @@ export function buildBorrowRecordInsertRow(params: {
   return {
     request_code: null,
     user_id: params.userId,
-    equipment_id: parseDbId(params.equipmentId),
     location: params.location.trim(),
     purpose: params.purpose.trim(),
     borrow_date: params.borrowDate,
     return_due_date: params.dueDate,
-    status: BorrowStatus.PENDING,
+    status: BorrowRequestStatus.PENDING,
   };
+}
+
+export function buildBorrowRequestItemInsertRows(
+  requestId: string,
+  equipmentIds: string[]
+) {
+  const uniqueIds = Array.from(new Set(equipmentIds));
+  return uniqueIds.map((eqId) => ({
+    request_id: requestId,
+    equipment_id: parseDbId(eqId),
+    status: BorrowItemStatus.PENDING,
+  }));
 }
 
 export function buildRegisterUserRow(payload: {
@@ -372,6 +503,22 @@ function isMissingColumnError(error: unknown, columnName: string): boolean {
   return (
     lower.includes(columnName.toLowerCase()) &&
     (lower.includes('column') || lower.includes('schema cache'))
+  );
+}
+
+function isMissingTableError(error: unknown, tableName: string): boolean {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message: unknown }).message)
+        : '';
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes(tableName.toLowerCase()) &&
+    (lower.includes('does not exist') ||
+      lower.includes('schema cache') ||
+      lower.includes('could not find the table'))
   );
 }
 
@@ -642,7 +789,6 @@ export async function signUpWithEmail(payload: {
     return upsertUserRow(row);
   }
 
-  // Try immediate upsert first (succeeds when RLS permits), otherwise sign in automatically
   try {
     const profile = await upsertUserRow(row);
     try {
@@ -775,14 +921,14 @@ export async function updateUserRoleInDb(
   return mapUserRow(data as RawUserRow);
 }
 
-export const BORROW_RECORD_SELECT =
-  'id, request_code, user_id, equipment_id, location, purpose, borrow_date, return_due_date, actual_return_date, status, return_condition, user_return_note, admin_return_note, created_at, equipment!equipment_id(*, categories(*)), users!user_id(*)';
+export const BORROW_REQUEST_SELECT =
+  'id, request_code, user_id, location, purpose, borrow_date, return_due_date, status, approved_at, approved_by, dispatched_at, dispatched_by, actual_return_date, reject_reason, created_at, users!user_id(*), borrow_request_items(id, request_id, equipment_id, status, approved_at, approved_by, reject_reason, dispatched_at, dispatched_by, actual_return_date, return_condition, admin_return_note, equipment!equipment_id(*, categories(*)))';
 
-export async function fetchBorrowRecords(user: UserAccount): Promise<BorrowRecord[]> {
+export async function fetchBorrowRequests(user: UserAccount): Promise<BorrowRequest[]> {
   const client = requireSupabase();
   let query = client
-    .from('borrow_records')
-    .select(BORROW_RECORD_SELECT)
+    .from('borrow_requests')
+    .select(BORROW_REQUEST_SELECT)
     .order('created_at', { ascending: false });
 
   if (user.role !== UserRole.ADMIN) {
@@ -790,10 +936,32 @@ export async function fetchBorrowRecords(user: UserAccount): Promise<BorrowRecor
   }
 
   const { data, error } = await query;
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถโหลดประวัติคำขอยืม-คืนได้'));
+  if (!error) {
+    return (data ?? []).map((row) =>
+      mapBorrowRequestRow(row as unknown as RawBorrowRequestRow)
+    );
   }
-  return (data ?? []).map((row) => mapBorrowRecordRow(row as unknown as RawBorrowRecordRow));
+
+  // Graceful read-only fallback if DB migration for borrow_requests hasn't been executed yet
+  if (isMissingTableError(error, 'borrow_requests')) {
+    let legacyQuery = client
+      .from('borrow_records')
+      .select(
+        'id, request_code, user_id, equipment_id, location, purpose, borrow_date, return_due_date, actual_return_date, status, return_condition, admin_return_note, created_at, equipment!equipment_id(*, categories(*)), users!user_id(*)'
+      )
+      .order('created_at', { ascending: false });
+    if (user.role !== UserRole.ADMIN) {
+      legacyQuery = legacyQuery.eq('user_id', user.id);
+    }
+    const legacy = await legacyQuery;
+    if (!legacy.error) {
+      return (legacy.data ?? []).map((row) =>
+        mapLegacyRecordToRequest(row as unknown as RawLegacyBorrowRecordRow)
+      );
+    }
+  }
+
+  throw new Error(translateSupabaseError(error, 'ไม่สามารถโหลดรายการคำขอยืม-คืนได้'));
 }
 
 async function resolveCategoryId(
@@ -874,6 +1042,8 @@ export async function createEquipmentInDb(
       storage_location: item.location.trim(),
       status: item.status,
       borrow_count: item.borrowCount ?? 0,
+      description: item.description.trim(),
+      accessories: item.accessories.trim(),
     })
     .select('*, categories(*)')
     .single();
@@ -884,28 +1054,28 @@ export async function createEquipmentInDb(
 
   if (
     primary.error &&
-    (isMissingColumnError(primary.error, 'asset_code') ||
-      isMissingColumnError(primary.error, 'storage_location'))
+    (isMissingColumnError(primary.error, 'description') ||
+      isMissingColumnError(primary.error, 'accessories'))
   ) {
-    const legacy = await client
+    const compact = await client
       .from('equipment')
       .insert({
-        code: item.code.trim().toUpperCase(),
+        asset_code: item.code.trim().toUpperCase(),
         name: item.name.trim(),
+        serial_number: (item.serialNumber ?? '').trim() || null,
         category_id: parsedCategoryId,
-        location: item.location.trim(),
+        storage_location: item.location.trim(),
         status: item.status,
-        description: item.description.trim(),
-        accessories: item.accessories.trim(),
+        borrow_count: item.borrowCount ?? 0,
       })
       .select('*, categories(*)')
       .single();
 
-    if (!legacy.error && legacy.data) {
-      return mapEquipmentRow(legacy.data as unknown as RawEquipmentRow);
+    if (!compact.error && compact.data) {
+      return mapEquipmentRow(compact.data as unknown as RawEquipmentRow);
     }
     throw new Error(
-      translateSupabaseError(legacy.error, 'ไม่สามารถเพิ่มอุปกรณ์ลงฐานข้อมูลได้')
+      translateSupabaseError(compact.error, 'ไม่สามารถเพิ่มอุปกรณ์ลงฐานข้อมูลได้')
     );
   }
 
@@ -932,6 +1102,8 @@ export async function updateEquipmentInDb(
       category_id: parsedCategoryId,
       storage_location: item.location.trim(),
       status: item.status,
+      description: item.description.trim(),
+      accessories: item.accessories.trim(),
     })
     .eq('id', parsedEquipmentId)
     .select('*, categories(*)')
@@ -943,29 +1115,28 @@ export async function updateEquipmentInDb(
 
   if (
     primary.error &&
-    (isMissingColumnError(primary.error, 'asset_code') ||
-      isMissingColumnError(primary.error, 'storage_location'))
+    (isMissingColumnError(primary.error, 'description') ||
+      isMissingColumnError(primary.error, 'accessories'))
   ) {
-    const legacy = await client
+    const compact = await client
       .from('equipment')
       .update({
-        code: item.code.trim().toUpperCase(),
+        asset_code: item.code.trim().toUpperCase(),
         name: item.name.trim(),
+        serial_number: (item.serialNumber ?? '').trim() || null,
         category_id: parsedCategoryId,
-        location: item.location.trim(),
+        storage_location: item.location.trim(),
         status: item.status,
-        description: item.description.trim(),
-        accessories: item.accessories.trim(),
       })
       .eq('id', parsedEquipmentId)
       .select('*, categories(*)')
       .single();
 
-    if (!legacy.error && legacy.data) {
-      return mapEquipmentRow(legacy.data as unknown as RawEquipmentRow);
+    if (!compact.error && compact.data) {
+      return mapEquipmentRow(compact.data as unknown as RawEquipmentRow);
     }
     throw new Error(
-      translateSupabaseError(legacy.error, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้')
+      translateSupabaseError(compact.error, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้')
     );
   }
 
@@ -990,177 +1161,437 @@ export async function deleteEquipmentInDb(equipmentId: string): Promise<void> {
   }
 }
 
-export async function createBorrowRecordsInDb(payload: {
+export async function createBorrowRequestInDb(payload: {
   user: UserAccount;
   equipmentIds: string[];
   usageLocation: string;
   borrowDate: string;
   dueDate: string;
   purpose: string;
-}): Promise<void> {
+}): Promise<string> {
   const client = requireSupabase();
-  const rowsToInsert = payload.equipmentIds.map((eqId) =>
-    buildBorrowRecordInsertRow({
-      userId: payload.user.id,
-      equipmentId: eqId,
-      location: payload.usageLocation,
-      purpose: payload.purpose,
-      borrowDate: payload.borrowDate,
-      dueDate: payload.dueDate,
-    })
-  );
+  const headerPayload = buildBorrowRequestInsertPayload({
+    userId: payload.user.id,
+    location: payload.usageLocation,
+    purpose: payload.purpose,
+    borrowDate: payload.borrowDate,
+    dueDate: payload.dueDate,
+  });
 
-  const { error } = await client.from('borrow_records').insert(rowsToInsert);
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถส่งคำขอยืมอุปกรณ์ได้'));
+  const { data: createdReq, error: reqError } = await client
+    .from('borrow_requests')
+    .insert(headerPayload)
+    .select('id, request_code')
+    .single();
+
+  if (reqError || !createdReq) {
+    throw new Error(translateSupabaseError(reqError, 'ไม่สามารถสร้างใบคำขอยืมอุปกรณ์ได้'));
   }
+
+  const requestId = String(createdReq.id);
+  const childRows = buildBorrowRequestItemInsertRows(requestId, payload.equipmentIds);
+
+  const { error: itemsError } = await client
+    .from('borrow_request_items')
+    .insert(childRows);
+
+  if (itemsError) {
+    // Roll back orphan master request row
+    await client.from('borrow_requests').delete().eq('id', requestId);
+    throw new Error(
+      translateSupabaseError(itemsError, 'ไม่สามารถบันทึกรายการอุปกรณ์ในใบคำขอได้')
+    );
+  }
+
+  return String(createdReq.request_code ?? '');
 }
 
-export async function cancelBorrowRecordInDb(
-  recordId: string,
+export async function cancelBorrowRequestInDb(
+  requestId: string,
   userId: string
 ): Promise<void> {
   const client = requireSupabase();
   const { error } = await client
-    .from('borrow_records')
+    .from('borrow_requests')
     .delete()
-    .eq('id', parseDbId(recordId))
+    .eq('id', parseDbId(requestId))
     .eq('user_id', userId)
-    .eq('status', BorrowStatus.PENDING);
+    .eq('status', BorrowRequestStatus.PENDING);
 
   if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถยกเลิกคำขอยืมได้'));
+    throw new Error(translateSupabaseError(error, 'ไม่สามารถยกเลิกใบคำขอยืมได้'));
   }
 }
 
-export async function requestReturnRecordInDb(
-  recordId: string,
-  userId: string,
-  note: string
-): Promise<void> {
+async function verifyEquipmentNoConflictInDb(params: {
+  equipmentId: string;
+  equipmentCode: string;
+  borrowDate: string;
+  dueDate: string;
+  excludeItemId: string;
+}): Promise<string> {
   const client = requireSupabase();
-  const { error } = await client
-    .from('borrow_records')
-    .update({
-      status: BorrowStatus.RETURN_PENDING,
-      user_return_note: note.trim() || null,
-    })
-    .eq('id', parseDbId(recordId))
-    .eq('user_id', userId)
-    .eq('status', BorrowStatus.ACTIVE);
+  const parsedEqId = parseDbId(params.equipmentId);
 
-  if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถแจ้งคืนอุปกรณ์ได้'));
-  }
-}
-
-export async function approveBorrowRecordInDb(
-  record: BorrowRecord,
-  _adminName: string
-): Promise<void> {
-  const client = requireSupabase();
-  const parsedEquipmentId = parseDbId(record.equipmentId);
-  const parsedRecordId = parseDbId(record.id);
-
-  // Verify equipment is still available in DB before approving
-  const { data: eqRow, error: eqFetchError } = await client
+  // 1. Check live equipment status in inventory
+  const { data: eqRow, error: eqErr } = await client
     .from('equipment')
     .select('id, status')
-    .eq('id', parsedEquipmentId)
+    .eq('id', parsedEqId)
     .maybeSingle();
 
-  if (eqFetchError) {
-    throw new Error(
-      translateSupabaseError(eqFetchError, 'ไม่สามารถตรวจสอบสถานะอุปกรณ์ได้')
-    );
+  if (eqErr) {
+    throw new Error(translateSupabaseError(eqErr, 'ไม่สามารถตรวจสอบสถานะอุปกรณ์ได้'));
   }
-
   if (!eqRow || normalizeEquipmentStatus(eqRow.status) !== EquipmentStatus.AVAILABLE) {
-    throw new Error('อุปกรณ์นี้ถูกอนุมัติให้ผู้ใช้งานอื่นยืมไปแล้ว');
-  }
-
-  // Atomically mark equipment as borrowed only if its status has not changed
-  const { data: claimedEq, error: eqUpdateError } = await client
-    .from('equipment')
-    .update({ status: EquipmentStatus.BORROWED })
-    .eq('id', parsedEquipmentId)
-    .eq('status', eqRow.status)
-    .select('id')
-    .maybeSingle();
-
-  if (eqUpdateError) {
     throw new Error(
-      translateSupabaseError(eqUpdateError, 'ไม่สามารถอัปเดตสถานะอุปกรณ์ได้')
+      `อุปกรณ์ ${params.equipmentCode} ไม่ว่างในคลัง (อาจถูกจ่ายให้ผู้ใช้งานอื่นหรือส่งซ่อมอยู่)`
     );
   }
 
-  if (!claimedEq) {
-    throw new Error('อุปกรณ์นี้ถูกอนุมัติให้ผู้ใช้งานอื่นยืมไปแล้ว');
+  // 2. Check overlapping approved or unreturned dispatched items
+  const { data: activeItems, error: activeErr } = await client
+    .from('borrow_request_items')
+    .select('id, status, borrow_requests!request_id(request_code, borrow_date, return_due_date)')
+    .eq('equipment_id', parsedEqId)
+    .in('status', [BorrowItemStatus.APPROVED, BorrowItemStatus.DISPATCHED]);
+
+  if (activeErr) {
+    throw new Error(translateSupabaseError(activeErr, 'ไม่สามารถตรวจสอบคิวอุปกรณ์ได้'));
   }
 
-  const { data: updatedRec, error: recError } = await client
-    .from('borrow_records')
-    .update({
-      status: BorrowStatus.ACTIVE,
-    })
-    .eq('id', parsedRecordId)
-    .eq('status', BorrowStatus.PENDING)
-    .select('id')
-    .maybeSingle();
+  for (const row of activeItems ?? []) {
+    if (String(row.id) === String(params.excludeItemId)) continue;
+    const parent = unwrapSingle(
+      row.borrow_requests as
+        | { request_code?: string; borrow_date?: string; return_due_date?: string }
+        | { request_code?: string; borrow_date?: string; return_due_date?: string }[]
+        | null
+    );
+    const otherCode = parent?.request_code ? ` (${parent.request_code})` : '';
 
-  if (recError || !updatedRec) {
-    // Roll back equipment status if borrow record update failed or was no longer pending
-    await client
-      .from('equipment')
-      .update({ status: eqRow.status })
-      .eq('id', parsedEquipmentId);
-    if (recError) {
-      throw new Error(translateSupabaseError(recError, 'ไม่สามารถอนุมัติคำขอยืมได้'));
+    if (normalizeBorrowItemStatus(row.status) === BorrowItemStatus.DISPATCHED) {
+      throw new Error(
+        `ไม่สามารถดำเนินการได้: อุปกรณ์ ${params.equipmentCode} กำลังถูกยืมและยังไม่คืน${otherCode}`
+      );
     }
-    throw new Error('คำขอยืมนี้ถูกดำเนินการไปแล้วหรือถูกยกเลิก');
+
+    if (
+      normalizeBorrowItemStatus(row.status) === BorrowItemStatus.APPROVED &&
+      parent?.borrow_date &&
+      parent?.return_due_date &&
+      datesOverlap(
+        parent.borrow_date,
+        parent.return_due_date,
+        params.borrowDate,
+        params.dueDate
+      )
+    ) {
+      throw new Error(
+        `ไม่สามารถดำเนินการได้: อุปกรณ์ ${params.equipmentCode} มีคิวอนุมัติคาบเกี่ยวในช่วงวันที่ดังกล่าว${otherCode}`
+      );
+    }
   }
+
+  return String(eqRow.status);
 }
 
-export async function rejectBorrowRecordInDb(
-  recordId: string,
-  _adminName: string,
-  reason?: string
+async function syncParentBorrowRequestInDb(
+  requestId: string,
+  extra?: {
+    approvedAt?: string;
+    approvedBy?: string;
+    dispatchedAt?: string;
+    dispatchedBy?: string;
+    actualReturnDate?: string;
+    rejectReason?: string;
+  }
 ): Promise<void> {
   const client = requireSupabase();
-  const { error } = await client
-    .from('borrow_records')
+  const { data: childRows, error } = await client
+    .from('borrow_request_items')
+    .select('id, request_id, equipment_id, status, approved_at, dispatched_at, actual_return_date')
+    .eq('request_id', parseDbId(requestId));
+
+  if (error || !childRows) return;
+
+  const mapped: BorrowRequestItem[] = childRows.map((c) => ({
+    id: String(c.id),
+    requestId: String(c.request_id),
+    equipmentId: String(c.equipment_id),
+    equipmentCode: '',
+    equipmentName: '',
+    equipmentCategory: '',
+    equipmentLocation: '',
+    status: normalizeBorrowItemStatus(c.status),
+    approvedDate: normalizeIsoDate(c.approved_at),
+    dispatchedDate: normalizeIsoDate(c.dispatched_at),
+    returnedDate: normalizeIsoDate(c.actual_return_date),
+  }));
+
+  const nextStatus = deriveRequestStatus(mapped);
+  const updatePatch: Record<string, unknown> = { status: nextStatus };
+
+  if (extra?.approvedAt) updatePatch.approved_at = extra.approvedAt;
+  if (extra?.approvedBy) updatePatch.approved_by = extra.approvedBy;
+  if (extra?.dispatchedAt) updatePatch.dispatched_at = extra.dispatchedAt;
+  if (extra?.dispatchedBy) updatePatch.dispatched_by = extra.dispatchedBy;
+  if (extra?.rejectReason) updatePatch.reject_reason = extra.rejectReason;
+  if (nextStatus === BorrowRequestStatus.RETURNED && extra?.actualReturnDate) {
+    updatePatch.actual_return_date = extra.actualReturnDate;
+  }
+
+  await client
+    .from('borrow_requests')
+    .update(updatePatch)
+    .eq('id', parseDbId(requestId));
+}
+
+export async function approveRequestItemInDb(
+  request: BorrowRequest,
+  item: BorrowRequestItem,
+  adminName: string,
+  todayIso: string
+): Promise<void> {
+  const client = requireSupabase();
+  await verifyEquipmentNoConflictInDb({
+    equipmentId: item.equipmentId,
+    equipmentCode: item.equipmentCode,
+    borrowDate: request.borrowDate,
+    dueDate: request.dueDate,
+    excludeItemId: item.id,
+  });
+
+  const { data, error } = await client
+    .from('borrow_request_items')
     .update({
-      status: BorrowStatus.REJECTED,
-      admin_return_note: reason?.trim() || 'ไม่อนุมัติคำขอโดยเจ้าหน้าที่',
+      status: BorrowItemStatus.APPROVED,
+      approved_at: todayIso,
+      approved_by: adminName,
+      reject_reason: null,
     })
-    .eq('id', parseDbId(recordId))
-    .eq('status', BorrowStatus.PENDING);
+    .eq('id', parseDbId(item.id))
+    .eq('status', BorrowItemStatus.PENDING)
+    .select('id')
+    .maybeSingle();
 
   if (error) {
-    throw new Error(translateSupabaseError(error, 'ไม่สามารถปฏิเสธคำขอยืมได้'));
+    throw new Error(translateSupabaseError(error, 'ไม่สามารถอนุมัติรายการอุปกรณ์ได้'));
+  }
+  if (!data) {
+    throw new Error('รายการนี้ถูกดำเนินการไปแล้วหรือถูกยกเลิก');
+  }
+
+  await syncParentBorrowRequestInDb(request.id, {
+    approvedAt: request.approvedDate ?? todayIso,
+    approvedBy: adminName,
+  });
+}
+
+export async function approveEntireRequestInDb(
+  request: BorrowRequest,
+  adminName: string,
+  todayIso: string
+): Promise<void> {
+  const pendingItems = request.items.filter(
+    (item) => item.status === BorrowItemStatus.PENDING
+  );
+  if (pendingItems.length === 0) {
+    throw new Error('ไม่มีรายการที่รออนุมัติในใบคำขอนี้');
+  }
+
+  // Validate ALL pending items before approving any item
+  for (const item of pendingItems) {
+    await verifyEquipmentNoConflictInDb({
+      equipmentId: item.equipmentId,
+      equipmentCode: item.equipmentCode,
+      borrowDate: request.borrowDate,
+      dueDate: request.dueDate,
+      excludeItemId: item.id,
+    });
+  }
+
+  const client = requireSupabase();
+  const pendingIds = pendingItems.map((i) => parseDbId(i.id));
+  const { error } = await client
+    .from('borrow_request_items')
+    .update({
+      status: BorrowItemStatus.APPROVED,
+      approved_at: todayIso,
+      approved_by: adminName,
+      reject_reason: null,
+    })
+    .in('id', pendingIds)
+    .eq('status', BorrowItemStatus.PENDING);
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'ไม่สามารถอนุมัติใบคำขอทั้งใบได้'));
+  }
+
+  await syncParentBorrowRequestInDb(request.id, {
+    approvedAt: request.approvedDate ?? todayIso,
+    approvedBy: adminName,
+  });
+}
+
+export async function rejectRequestItemInDb(
+  request: BorrowRequest,
+  itemId: string,
+  adminName: string,
+  reason: string
+): Promise<void> {
+  const client = requireSupabase();
+  const cleanReason = reason.trim() || 'ไม่อนุมัติโดยเจ้าหน้าที่';
+  const { error } = await client
+    .from('borrow_request_items')
+    .update({
+      status: BorrowItemStatus.REJECTED,
+      approved_by: adminName,
+      reject_reason: cleanReason,
+    })
+    .eq('id', parseDbId(itemId))
+    .eq('status', BorrowItemStatus.PENDING);
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'ไม่สามารถปฏิเสธรายการอุปกรณ์ได้'));
+  }
+
+  await syncParentBorrowRequestInDb(request.id);
+}
+
+export async function rejectEntireRequestInDb(
+  request: BorrowRequest,
+  adminName: string,
+  reason: string
+): Promise<void> {
+  const pendingItems = request.items.filter(
+    (item) => item.status === BorrowItemStatus.PENDING
+  );
+  if (pendingItems.length === 0) return;
+
+  const client = requireSupabase();
+  const cleanReason = reason.trim() || 'ไม่อนุมัติโดยเจ้าหน้าที่';
+  const pendingIds = pendingItems.map((i) => parseDbId(i.id));
+
+  const { error } = await client
+    .from('borrow_request_items')
+    .update({
+      status: BorrowItemStatus.REJECTED,
+      approved_by: adminName,
+      reject_reason: cleanReason,
+    })
+    .in('id', pendingIds)
+    .eq('status', BorrowItemStatus.PENDING);
+
+  if (error) {
+    throw new Error(translateSupabaseError(error, 'ไม่สามารถปฏิเสธใบคำขอได้'));
+  }
+
+  await syncParentBorrowRequestInDb(request.id, {
+    approvedBy: adminName,
+    rejectReason: cleanReason,
+  });
+}
+
+export async function dispatchRequestItemInDb(
+  request: BorrowRequest,
+  item: BorrowRequestItem,
+  adminName: string,
+  todayIso: string
+): Promise<void> {
+  const client = requireSupabase();
+  const liveEqStatus = await verifyEquipmentNoConflictInDb({
+    equipmentId: item.equipmentId,
+    equipmentCode: item.equipmentCode,
+    borrowDate: request.borrowDate,
+    dueDate: request.dueDate,
+    excludeItemId: item.id,
+  });
+
+  const parsedEqId = parseDbId(item.equipmentId);
+  const { data: claimedEq, error: claimErr } = await client
+    .from('equipment')
+    .update({ status: EquipmentStatus.BORROWED })
+    .eq('id', parsedEqId)
+    .eq('status', liveEqStatus)
+    .select('id')
+    .maybeSingle();
+
+  if (claimErr) {
+    throw new Error(translateSupabaseError(claimErr, 'ไม่สามารถอัปเดตสถานะอุปกรณ์ได้'));
+  }
+  if (!claimedEq) {
+    throw new Error(`อุปกรณ์ ${item.equipmentCode} ถูกจ่ายให้ผู้อื่นไปแล้ว`);
+  }
+
+  const { data: updatedItem, error: itemErr } = await client
+    .from('borrow_request_items')
+    .update({
+      status: BorrowItemStatus.DISPATCHED,
+      dispatched_at: todayIso,
+      dispatched_by: adminName,
+    })
+    .eq('id', parseDbId(item.id))
+    .eq('status', BorrowItemStatus.APPROVED)
+    .select('id')
+    .maybeSingle();
+
+  if (itemErr || !updatedItem) {
+    await client
+      .from('equipment')
+      .update({ status: liveEqStatus })
+      .eq('id', parsedEqId);
+    throw new Error(
+      itemErr
+        ? translateSupabaseError(itemErr, 'ไม่สามารถบันทึกการจ่ายของได้')
+        : 'รายการนี้ถูกจ่ายของไปแล้วหรือไม่อยู่ในสถานะรอรับของ'
+    );
+  }
+
+  await syncParentBorrowRequestInDb(request.id, {
+    dispatchedAt: request.dispatchedDate ?? todayIso,
+    dispatchedBy: adminName,
+  });
+}
+
+export async function dispatchEntireRequestInDb(
+  request: BorrowRequest,
+  adminName: string,
+  todayIso: string
+): Promise<void> {
+  const approvedItems = request.items.filter(
+    (item) => item.status === BorrowItemStatus.APPROVED
+  );
+  if (approvedItems.length === 0) {
+    throw new Error('ไม่มีรายการที่รอจ่ายของในใบคำขอนี้');
+  }
+
+  for (const item of approvedItems) {
+    await dispatchRequestItemInDb(request, item, adminName, todayIso);
   }
 }
 
-export async function confirmReturnRecordInDb(
-  record: BorrowRecord,
+export async function confirmReturnItemInDb(
+  request: BorrowRequest,
+  item: BorrowRequestItem,
   returnedDate: string,
   condition: ReturnCondition,
   note: string
 ): Promise<void> {
   const client = requireSupabase();
-  const { error: recError } = await client
-    .from('borrow_records')
+  const { error: itemError } = await client
+    .from('borrow_request_items')
     .update({
-      status: BorrowStatus.RETURNED,
+      status: BorrowItemStatus.RETURNED,
       actual_return_date: returnedDate,
       return_condition: condition,
       admin_return_note: note.trim() || null,
     })
-    .eq('id', parseDbId(record.id))
-    .in('status', [BorrowStatus.ACTIVE, BorrowStatus.RETURN_PENDING]);
+    .eq('id', parseDbId(item.id))
+    .eq('status', BorrowItemStatus.DISPATCHED);
 
-  if (recError) {
-    throw new Error(translateSupabaseError(recError, 'ไม่สามารถยืนยันรับคืนอุปกรณ์ได้'));
+  if (itemError) {
+    throw new Error(translateSupabaseError(itemError, 'ไม่สามารถบันทึกการรับคืนอุปกรณ์ได้'));
   }
 
   const nextEqStatus =
@@ -1171,9 +1602,13 @@ export async function confirmReturnRecordInDb(
   const { error: eqError } = await client
     .from('equipment')
     .update({ status: nextEqStatus })
-    .eq('id', parseDbId(record.equipmentId));
+    .eq('id', parseDbId(item.equipmentId));
 
   if (eqError) {
     throw new Error(translateSupabaseError(eqError, 'ไม่สามารถปรับสถานะอุปกรณ์ในคลังได้'));
   }
+
+  await syncParentBorrowRequestInDb(request.id, {
+    actualReturnDate: returnedDate,
+  });
 }
