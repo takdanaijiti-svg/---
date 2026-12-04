@@ -16,6 +16,7 @@ import {
   buildRegisterUserRow,
   isGoogleAuthUser,
   isIncompleteUserProfile,
+  isUuidTypeSyntaxError,
   mapBorrowRequestRow,
   mapCategoryRow,
   mapEquipmentRow,
@@ -179,8 +180,20 @@ test('normalizeEquipmentStatus and translateSupabaseError map variants cleanly',
       new Error('relation "public.borrow_requests" does not exist'),
       'fallback'
     ),
-    'ยังไม่ได้สร้างตาราง borrow_requests และ borrow_request_items ในฐานข้อมูล กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor'
+    'โครงสร้างตาราง borrow_requests / borrow_request_items ในฐานข้อมูลยังไม่เป็นเวอร์ชันล่าสุด กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor'
   );
+  assert.equal(
+    translateSupabaseError(
+      new Error('column borrow_request_items_1.dispatched_at does not exist'),
+      'fallback'
+    ),
+    'โครงสร้างตาราง borrow_requests / borrow_request_items ในฐานข้อมูลยังไม่เป็นเวอร์ชันล่าสุด กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor'
+  );
+  assert.equal(
+    isUuidTypeSyntaxError(new Error('invalid input syntax for type uuid: "โอ๊ต จิติ"')),
+    true
+  );
+  assert.equal(isUuidTypeSyntaxError(new Error('permission denied')), false);
 });
 
 test('parseDbId converts numeric strings to numbers and preserves UUIDs', () => {

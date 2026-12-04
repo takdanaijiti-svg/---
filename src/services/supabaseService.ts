@@ -52,10 +52,10 @@ export function translateSupabaseError(error: unknown, fallbackMessage: string):
     return 'บัญชีของคุณไม่มีสิทธิ์ดำเนินการนี้ กรุณาติดต่อผู้ดูแลระบบ';
   }
   if (
-    lower.includes('borrow_requests') &&
+    (lower.includes('borrow_requests') || lower.includes('borrow_request_items')) &&
     (lower.includes('does not exist') || lower.includes('schema cache'))
   ) {
-    return 'ยังไม่ได้สร้างตาราง borrow_requests และ borrow_request_items ในฐานข้อมูล กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor';
+    return 'โครงสร้างตาราง borrow_requests / borrow_request_items ในฐานข้อมูลยังไม่เป็นเวอร์ชันล่าสุด กรุณารันไฟล์ supabase_schema.sql ใน Supabase SQL Editor';
   }
   if (lower.includes('duplicate key')) {
     if (
@@ -524,6 +524,16 @@ function isMissingTableError(error: unknown, tableName: string): boolean {
 
 function isMissingFullNameColumnError(error: unknown): boolean {
   return isMissingColumnError(error, 'full_name');
+}
+
+export function isUuidTypeSyntaxError(error: unknown): boolean {
+  const msg =
+    error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error
+        ? String((error as { message: unknown }).message)
+        : '';
+  return msg.toLowerCase().includes('invalid input syntax for type uuid');
 }
 
 async function upsertUserRow(row: {
@@ -1301,8 +1311,10 @@ async function syncParentBorrowRequestInDb(
   extra?: {
     approvedAt?: string;
     approvedBy?: string;
+    approvedById?: string;
     dispatchedAt?: string;
     dispatchedBy?: string;
+    dispatchedById?: string;
     actualReturnDate?: string;
     rejectReason?: string;
   }
@@ -1341,17 +1353,32 @@ async function syncParentBorrowRequestInDb(
     updatePatch.actual_return_date = extra.actualReturnDate;
   }
 
-  await client
+  const primary = await client
     .from('borrow_requests')
     .update(updatePatch)
     .eq('id', parseDbId(requestId));
+
+  if (primary.error && isUuidTypeSyntaxError(primary.error)) {
+    const uuidSafePatch: Record<string, unknown> = { ...updatePatch };
+    if ('approved_by' in uuidSafePatch) {
+      uuidSafePatch.approved_by = extra?.approvedById ?? null;
+    }
+    if ('dispatched_by' in uuidSafePatch) {
+      uuidSafePatch.dispatched_by = extra?.dispatchedById ?? null;
+    }
+    await client
+      .from('borrow_requests')
+      .update(uuidSafePatch)
+      .eq('id', parseDbId(requestId));
+  }
 }
 
 export async function approveRequestItemInDb(
   request: BorrowRequest,
   item: BorrowRequestItem,
   adminName: string,
-  todayIso: string
+  todayIso: string,
+  adminId?: string
 ): Promise<void> {
   const client = requireSupabase();
   await verifyEquipmentNoConflictInDb({
@@ -1362,18 +1389,26 @@ export async function approveRequestItemInDb(
     excludeItemId: item.id,
   });
 
-  const { data, error } = await client
-    .from('borrow_request_items')
-    .update({
-      status: BorrowItemStatus.APPROVED,
-      approved_at: todayIso,
-      approved_by: adminName,
-      reject_reason: null,
-    })
-    .eq('id', parseDbId(item.id))
-    .eq('status', BorrowItemStatus.PENDING)
-    .select('id')
-    .maybeSingle();
+  const runUpdate = (actorValue: string | null) =>
+    client
+      .from('borrow_request_items')
+      .update({
+        status: BorrowItemStatus.APPROVED,
+        approved_at: todayIso,
+        approved_by: actorValue,
+        reject_reason: null,
+      })
+      .eq('id', parseDbId(item.id))
+      .eq('status', BorrowItemStatus.PENDING)
+      .select('id')
+      .maybeSingle();
+
+  let { data, error } = await runUpdate(adminName);
+  if (error && isUuidTypeSyntaxError(error)) {
+    const retry = await runUpdate(adminId ?? null);
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถอนุมัติรายการอุปกรณ์ได้'));
@@ -1385,13 +1420,15 @@ export async function approveRequestItemInDb(
   await syncParentBorrowRequestInDb(request.id, {
     approvedAt: request.approvedDate ?? todayIso,
     approvedBy: adminName,
+    approvedById: adminId,
   });
 }
 
 export async function approveEntireRequestInDb(
   request: BorrowRequest,
   adminName: string,
-  todayIso: string
+  todayIso: string,
+  adminId?: string
 ): Promise<void> {
   const pendingItems = request.items.filter(
     (item) => item.status === BorrowItemStatus.PENDING
@@ -1413,16 +1450,23 @@ export async function approveEntireRequestInDb(
 
   const client = requireSupabase();
   const pendingIds = pendingItems.map((i) => parseDbId(i.id));
-  const { error } = await client
-    .from('borrow_request_items')
-    .update({
-      status: BorrowItemStatus.APPROVED,
-      approved_at: todayIso,
-      approved_by: adminName,
-      reject_reason: null,
-    })
-    .in('id', pendingIds)
-    .eq('status', BorrowItemStatus.PENDING);
+  const runUpdate = (actorValue: string | null) =>
+    client
+      .from('borrow_request_items')
+      .update({
+        status: BorrowItemStatus.APPROVED,
+        approved_at: todayIso,
+        approved_by: actorValue,
+        reject_reason: null,
+      })
+      .in('id', pendingIds)
+      .eq('status', BorrowItemStatus.PENDING);
+
+  let { error } = await runUpdate(adminName);
+  if (error && isUuidTypeSyntaxError(error)) {
+    const retry = await runUpdate(adminId ?? null);
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถอนุมัติใบคำขอทั้งใบได้'));
@@ -1431,6 +1475,7 @@ export async function approveEntireRequestInDb(
   await syncParentBorrowRequestInDb(request.id, {
     approvedAt: request.approvedDate ?? todayIso,
     approvedBy: adminName,
+    approvedById: adminId,
   });
 }
 
@@ -1438,19 +1483,27 @@ export async function rejectRequestItemInDb(
   request: BorrowRequest,
   itemId: string,
   adminName: string,
-  reason: string
+  reason: string,
+  adminId?: string
 ): Promise<void> {
   const client = requireSupabase();
   const cleanReason = reason.trim() || 'ไม่อนุมัติโดยเจ้าหน้าที่';
-  const { error } = await client
-    .from('borrow_request_items')
-    .update({
-      status: BorrowItemStatus.REJECTED,
-      approved_by: adminName,
-      reject_reason: cleanReason,
-    })
-    .eq('id', parseDbId(itemId))
-    .eq('status', BorrowItemStatus.PENDING);
+  const runUpdate = (actorValue: string | null) =>
+    client
+      .from('borrow_request_items')
+      .update({
+        status: BorrowItemStatus.REJECTED,
+        approved_by: actorValue,
+        reject_reason: cleanReason,
+      })
+      .eq('id', parseDbId(itemId))
+      .eq('status', BorrowItemStatus.PENDING);
+
+  let { error } = await runUpdate(adminName);
+  if (error && isUuidTypeSyntaxError(error)) {
+    const retry = await runUpdate(adminId ?? null);
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถปฏิเสธรายการอุปกรณ์ได้'));
@@ -1462,7 +1515,8 @@ export async function rejectRequestItemInDb(
 export async function rejectEntireRequestInDb(
   request: BorrowRequest,
   adminName: string,
-  reason: string
+  reason: string,
+  adminId?: string
 ): Promise<void> {
   const pendingItems = request.items.filter(
     (item) => item.status === BorrowItemStatus.PENDING
@@ -1473,15 +1527,22 @@ export async function rejectEntireRequestInDb(
   const cleanReason = reason.trim() || 'ไม่อนุมัติโดยเจ้าหน้าที่';
   const pendingIds = pendingItems.map((i) => parseDbId(i.id));
 
-  const { error } = await client
-    .from('borrow_request_items')
-    .update({
-      status: BorrowItemStatus.REJECTED,
-      approved_by: adminName,
-      reject_reason: cleanReason,
-    })
-    .in('id', pendingIds)
-    .eq('status', BorrowItemStatus.PENDING);
+  const runUpdate = (actorValue: string | null) =>
+    client
+      .from('borrow_request_items')
+      .update({
+        status: BorrowItemStatus.REJECTED,
+        approved_by: actorValue,
+        reject_reason: cleanReason,
+      })
+      .in('id', pendingIds)
+      .eq('status', BorrowItemStatus.PENDING);
+
+  let { error } = await runUpdate(adminName);
+  if (error && isUuidTypeSyntaxError(error)) {
+    const retry = await runUpdate(adminId ?? null);
+    error = retry.error;
+  }
 
   if (error) {
     throw new Error(translateSupabaseError(error, 'ไม่สามารถปฏิเสธใบคำขอได้'));
@@ -1489,6 +1550,7 @@ export async function rejectEntireRequestInDb(
 
   await syncParentBorrowRequestInDb(request.id, {
     approvedBy: adminName,
+    approvedById: adminId,
     rejectReason: cleanReason,
   });
 }
@@ -1497,7 +1559,8 @@ export async function dispatchRequestItemInDb(
   request: BorrowRequest,
   item: BorrowRequestItem,
   adminName: string,
-  todayIso: string
+  todayIso: string,
+  adminId?: string
 ): Promise<void> {
   const client = requireSupabase();
   const liveEqStatus = await verifyEquipmentNoConflictInDb({
@@ -1524,17 +1587,25 @@ export async function dispatchRequestItemInDb(
     throw new Error(`อุปกรณ์ ${item.equipmentCode} ถูกจ่ายให้ผู้อื่นไปแล้ว`);
   }
 
-  const { data: updatedItem, error: itemErr } = await client
-    .from('borrow_request_items')
-    .update({
-      status: BorrowItemStatus.DISPATCHED,
-      dispatched_at: todayIso,
-      dispatched_by: adminName,
-    })
-    .eq('id', parseDbId(item.id))
-    .eq('status', BorrowItemStatus.APPROVED)
-    .select('id')
-    .maybeSingle();
+  const runUpdate = (actorValue: string | null) =>
+    client
+      .from('borrow_request_items')
+      .update({
+        status: BorrowItemStatus.DISPATCHED,
+        dispatched_at: todayIso,
+        dispatched_by: actorValue,
+      })
+      .eq('id', parseDbId(item.id))
+      .eq('status', BorrowItemStatus.APPROVED)
+      .select('id')
+      .maybeSingle();
+
+  let { data: updatedItem, error: itemErr } = await runUpdate(adminName);
+  if (itemErr && isUuidTypeSyntaxError(itemErr)) {
+    const retry = await runUpdate(adminId ?? null);
+    updatedItem = retry.data;
+    itemErr = retry.error;
+  }
 
   if (itemErr || !updatedItem) {
     await client
@@ -1551,13 +1622,15 @@ export async function dispatchRequestItemInDb(
   await syncParentBorrowRequestInDb(request.id, {
     dispatchedAt: request.dispatchedDate ?? todayIso,
     dispatchedBy: adminName,
+    dispatchedById: adminId,
   });
 }
 
 export async function dispatchEntireRequestInDb(
   request: BorrowRequest,
   adminName: string,
-  todayIso: string
+  todayIso: string,
+  adminId?: string
 ): Promise<void> {
   const approvedItems = request.items.filter(
     (item) => item.status === BorrowItemStatus.APPROVED
@@ -1567,7 +1640,7 @@ export async function dispatchEntireRequestInDb(
   }
 
   for (const item of approvedItems) {
-    await dispatchRequestItemInDb(request, item, adminName, todayIso);
+    await dispatchRequestItemInDb(request, item, adminName, todayIso, adminId);
   }
 }
 

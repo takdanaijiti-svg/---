@@ -235,7 +235,18 @@ export function PrintSlipModal({ request, todayIso, onClose }: PrintSlipModalPro
             <div className="space-y-2">
               <div className="h-10 border-b border-dotted border-slate-400 mx-4" />
               <div className="font-semibold text-slate-800">
-                ({request.dispatchedBy || request.approvedBy || '............................................'})
+                (
+                {(() => {
+                  const rawOfficer = request.dispatchedBy || request.approvedBy || '';
+                  const looksLikeUuid =
+                    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                      rawOfficer
+                    );
+                  return rawOfficer && !looksLikeUuid
+                    ? rawOfficer
+                    : '............................................';
+                })()}
+                )
               </div>
               <div className="text-slate-500">เจ้าหน้าที่โสตทัศนศึกษา ผู้จ่าย / ผู้รับคืน</div>
               <div className="text-slate-400">วันที่ ........ / ........ / ............</div>

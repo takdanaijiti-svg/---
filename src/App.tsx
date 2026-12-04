@@ -466,7 +466,7 @@ export default function App() {
   const handleApproveEntireRequest = async (request: BorrowRequest) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
-      await approveEntireRequestInDb(request, currentUser.name, todayIso);
+      await approveEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
       await loadAppData(currentUser, { silent: true });
       showToast(`อนุมัติใบคำขอ ${request.requestCode} ทั้งใบแล้ว (รอผู้ยืมมารับของ)`);
     } catch (err) {
@@ -478,7 +478,7 @@ export default function App() {
   const handleApproveItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
-      await approveRequestItemInDb(request, item, currentUser.name, todayIso);
+      await approveRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
       await loadAppData(currentUser, { silent: true });
       showToast(`อนุมัติ ${item.equipmentCode} แล้ว (รอผู้ยืมมารับของ)`);
     } catch (err) {
@@ -491,14 +491,20 @@ export default function App() {
     if (!currentUser || currentUser.role !== UserRole.ADMIN || !rejectTarget) return;
     try {
       if (rejectTarget.scope === 'request') {
-        await rejectEntireRequestInDb(rejectTarget.request, currentUser.name, reason);
+        await rejectEntireRequestInDb(
+          rejectTarget.request,
+          currentUser.name,
+          reason,
+          currentUser.id
+        );
         showToast(`บันทึกไม่อนุมัติใบคำขอ ${rejectTarget.request.requestCode} แล้ว`);
       } else {
         await rejectRequestItemInDb(
           rejectTarget.request,
           rejectTarget.item.id,
           currentUser.name,
-          reason
+          reason,
+          currentUser.id
         );
         showToast(`บันทึกไม่อนุมัติ ${rejectTarget.item.equipmentCode} แล้ว`);
       }
@@ -512,7 +518,7 @@ export default function App() {
   const handleDispatchEntireRequest = async (request: BorrowRequest) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
-      await dispatchEntireRequestInDb(request, currentUser.name, todayIso);
+      await dispatchEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
       await loadAppData(currentUser, { silent: true });
       showToast(`บันทึกจ่ายของใบคำขอ ${request.requestCode} เรียบร้อยแล้ว`);
     } catch (err) {
@@ -524,7 +530,7 @@ export default function App() {
   const handleDispatchItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
     try {
-      await dispatchRequestItemInDb(request, item, currentUser.name, todayIso);
+      await dispatchRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
       await loadAppData(currentUser, { silent: true });
       showToast(`บันทึกจ่ายของ ${item.equipmentCode} ให้ผู้ยืมแล้ว`);
     } catch (err) {

@@ -96,6 +96,74 @@ create table if not exists public.borrow_request_items (
   unique (request_id, equipment_id)
 );
 
+-- Safe idempotent migration for pre-existing borrow_requests / borrow_request_items tables
+alter table public.borrow_requests add column if not exists request_code text;
+alter table public.borrow_requests add column if not exists location text not null default '';
+alter table public.borrow_requests add column if not exists purpose text not null default '';
+alter table public.borrow_requests add column if not exists borrow_date date;
+alter table public.borrow_requests add column if not exists return_due_date date;
+alter table public.borrow_requests add column if not exists status text not null default 'pending';
+alter table public.borrow_requests add column if not exists approved_at date;
+alter table public.borrow_requests add column if not exists approved_by text;
+alter table public.borrow_requests add column if not exists dispatched_at date;
+alter table public.borrow_requests add column if not exists dispatched_by text;
+alter table public.borrow_requests add column if not exists actual_return_date date;
+alter table public.borrow_requests add column if not exists reject_reason text;
+alter table public.borrow_requests add column if not exists created_at timestamptz not null default now();
+
+alter table public.borrow_request_items add column if not exists status text not null default 'pending';
+alter table public.borrow_request_items add column if not exists approved_at date;
+alter table public.borrow_request_items add column if not exists approved_by text;
+alter table public.borrow_request_items add column if not exists reject_reason text;
+alter table public.borrow_request_items add column if not exists dispatched_at date;
+alter table public.borrow_request_items add column if not exists dispatched_by text;
+alter table public.borrow_request_items add column if not exists actual_return_date date;
+alter table public.borrow_request_items add column if not exists return_condition text;
+alter table public.borrow_request_items add column if not exists admin_return_note text;
+alter table public.borrow_request_items add column if not exists created_at timestamptz not null default now();
+
+-- Refresh status CHECK constraints on both tables so all 4-step statuses are accepted
+do $$
+declare
+  c record;
+begin
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.borrow_requests'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.borrow_requests drop constraint if exists %I', c.conname);
+  end loop;
+
+  for c in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.borrow_request_items'::regclass
+      and contype = 'c'
+      and pg_get_constraintdef(oid) ilike '%status%'
+  loop
+    execute format('alter table public.borrow_request_items drop constraint if exists %I', c.conname);
+  end loop;
+end $$;
+
+update public.borrow_requests
+set status = 'dispatched'
+where status in ('active', 'return_pending', 'borrowed');
+
+update public.borrow_request_items
+set status = 'dispatched'
+where status in ('active', 'return_pending', 'borrowed');
+
+alter table public.borrow_requests
+  add constraint borrow_requests_status_check
+  check (status in ('pending', 'approved', 'partially_approved', 'dispatched', 'returned', 'rejected'));
+
+alter table public.borrow_request_items
+  add constraint borrow_request_items_status_check
+  check (status in ('pending', 'approved', 'dispatched', 'returned', 'rejected'));
+
 create index if not exists idx_borrow_requests_user_id on public.borrow_requests(user_id);
 create index if not exists idx_borrow_requests_borrow_date on public.borrow_requests(borrow_date);
 create index if not exists idx_borrow_request_items_request_id on public.borrow_request_items(request_id);
@@ -316,3 +384,6 @@ create policy "borrow_request_items_delete_own_pending_or_admin"
       )
     )
   );
+
+-- Reload PostgREST schema cache immediately so new columns are visible to API
+notify pgrst, 'reload schema';
