@@ -93,6 +93,7 @@ export default function App() {
   const [printSlipRequest, setPrintSlipRequest] = useState<BorrowRequest | null>(null);
   const [profileModalOpen, setProfileModalOpen] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const authFlowActiveRef = useRef<boolean>(false);
   const currentUserIdRef = useRef<string | null>(null);
@@ -107,8 +108,34 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toastMessage]);
 
+  // Tactile click-pulse feedback for every button across the app
+  useEffect(() => {
+    const handleGlobalButtonClick = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const button = target?.closest('button');
+      if (!button || button.disabled) return;
+      button.classList.remove('btn-press-feedback');
+      void button.offsetWidth;
+      button.classList.add('btn-press-feedback');
+      window.setTimeout(() => {
+        button.classList.remove('btn-press-feedback');
+      }, 450);
+    };
+    document.addEventListener('click', handleGlobalButtonClick, true);
+    return () => document.removeEventListener('click', handleGlobalButtonClick, true);
+  }, []);
+
   const showToast = useCallback((msg: string) => {
     setToastMessage(msg);
+  }, []);
+
+  const runBusyAction = useCallback(async (key: string, action: () => Promise<void>) => {
+    setBusyActionKey(key);
+    try {
+      await action();
+    } finally {
+      setBusyActionKey((prev) => (prev === key ? null : prev));
+    }
   }, []);
 
   const loadAppData = useCallback(
@@ -428,115 +455,129 @@ export default function App() {
     phone: string;
   }) => {
     if (!currentUser) return;
-    try {
-      const createdCode = await createBorrowRequestInDb({
-        user: currentUser,
-        equipmentIds: payload.equipmentIds,
-        usageLocation: payload.usageLocation,
-        borrowDate: payload.borrowDate,
-        dueDate: payload.dueDate,
-        purpose: payload.purpose,
-      });
-      const updatedRequests = await fetchBorrowRequests(currentUser);
-      setRequests(updatedRequests);
-      setUserTab('home');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-      showToast(
-        createdCode
-          ? `ส่งใบคำขอยืม ${createdCode} เรียบร้อยแล้ว (${payload.equipmentIds.length} ชิ้น)`
-          : 'ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)'
-      );
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถส่งคำขอยืมได้'));
-    }
+    await runBusyAction('submit-borrow', async () => {
+      try {
+        const createdCode = await createBorrowRequestInDb({
+          user: currentUser,
+          equipmentIds: payload.equipmentIds,
+          usageLocation: payload.usageLocation,
+          borrowDate: payload.borrowDate,
+          dueDate: payload.dueDate,
+          purpose: payload.purpose,
+        });
+        const updatedRequests = await fetchBorrowRequests(currentUser);
+        setRequests(updatedRequests);
+        setUserTab('home');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        showToast(
+          createdCode
+            ? `ส่งใบคำขอยืม ${createdCode} เรียบร้อยแล้ว (${payload.equipmentIds.length} ชิ้น)`
+            : 'ส่งคำขอยืมเรียบร้อยแล้ว (รออนุมัติจากเจ้าหน้าที่)'
+        );
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถส่งคำขอยืมได้'));
+      }
+    });
   };
 
   const handleCancelRequest = async (requestId: string) => {
     if (!currentUser) return;
-    try {
-      await cancelBorrowRequestInDb(requestId, currentUser.id);
-      setRequests((prev) => prev.filter((r) => r.id !== requestId));
-      showToast('ยกเลิกใบคำขอยืมเรียบร้อยแล้ว');
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถยกเลิกใบคำขอยืมได้'));
-    }
+    await runBusyAction(`cancel-${requestId}`, async () => {
+      try {
+        await cancelBorrowRequestInDb(requestId, currentUser.id);
+        setRequests((prev) => prev.filter((r) => r.id !== requestId));
+        showToast('ยกเลิกใบคำขอยืมเรียบร้อยแล้ว');
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถยกเลิกใบคำขอยืมได้'));
+      }
+    });
   };
 
   // Admin 4-step workflow actions
   const handleApproveEntireRequest = async (request: BorrowRequest) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await approveEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
-      await loadAppData(currentUser, { silent: true });
-      showToast(`อนุมัติใบคำขอ ${request.requestCode} ทั้งใบแล้ว (รอผู้ยืมมารับของ)`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติใบคำขอได้'));
-      await loadAppData(currentUser, { silent: true });
-    }
+    await runBusyAction(`approve-req-${request.id}`, async () => {
+      try {
+        await approveEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
+        await loadAppData(currentUser, { silent: true });
+        showToast(`อนุมัติใบคำขอ ${request.requestCode} ทั้งใบแล้ว (รอผู้ยืมมารับของ)`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติใบคำขอได้'));
+        await loadAppData(currentUser, { silent: true });
+      }
+    });
   };
 
   const handleApproveItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await approveRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
-      await loadAppData(currentUser, { silent: true });
-      showToast(`อนุมัติ ${item.equipmentCode} แล้ว (รอผู้ยืมมารับของ)`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติรายการอุปกรณ์ได้'));
-      await loadAppData(currentUser, { silent: true });
-    }
+    await runBusyAction(`approve-item-${item.id}`, async () => {
+      try {
+        await approveRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
+        await loadAppData(currentUser, { silent: true });
+        showToast(`อนุมัติ ${item.equipmentCode} แล้ว (รอผู้ยืมมารับของ)`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถอนุมัติรายการอุปกรณ์ได้'));
+        await loadAppData(currentUser, { silent: true });
+      }
+    });
   };
 
   const handleConfirmReject = async (reason: string) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN || !rejectTarget) return;
-    try {
-      if (rejectTarget.scope === 'request') {
-        await rejectEntireRequestInDb(
-          rejectTarget.request,
-          currentUser.name,
-          reason,
-          currentUser.id
-        );
-        showToast(`บันทึกไม่อนุมัติใบคำขอ ${rejectTarget.request.requestCode} แล้ว`);
-      } else {
-        await rejectRequestItemInDb(
-          rejectTarget.request,
-          rejectTarget.item.id,
-          currentUser.name,
-          reason,
-          currentUser.id
-        );
-        showToast(`บันทึกไม่อนุมัติ ${rejectTarget.item.equipmentCode} แล้ว`);
+    await runBusyAction('reject-submit', async () => {
+      try {
+        if (rejectTarget.scope === 'request') {
+          await rejectEntireRequestInDb(
+            rejectTarget.request,
+            currentUser.name,
+            reason,
+            currentUser.id
+          );
+          showToast(`บันทึกไม่อนุมัติใบคำขอ ${rejectTarget.request.requestCode} แล้ว`);
+        } else {
+          await rejectRequestItemInDb(
+            rejectTarget.request,
+            rejectTarget.item.id,
+            currentUser.name,
+            reason,
+            currentUser.id
+          );
+          showToast(`บันทึกไม่อนุมัติ ${rejectTarget.item.equipmentCode} แล้ว`);
+        }
+        setRejectTarget(null);
+        await loadAppData(currentUser, { silent: true });
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการไม่อนุมัติได้'));
       }
-      setRejectTarget(null);
-      await loadAppData(currentUser, { silent: true });
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการไม่อนุมัติได้'));
-    }
+    });
   };
 
   const handleDispatchEntireRequest = async (request: BorrowRequest) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await dispatchEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
-      await loadAppData(currentUser, { silent: true });
-      showToast(`บันทึกจ่ายของใบคำขอ ${request.requestCode} เรียบร้อยแล้ว`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
-      await loadAppData(currentUser, { silent: true });
-    }
+    await runBusyAction(`dispatch-req-${request.id}`, async () => {
+      try {
+        await dispatchEntireRequestInDb(request, currentUser.name, todayIso, currentUser.id);
+        await loadAppData(currentUser, { silent: true });
+        showToast(`บันทึกจ่ายของใบคำขอ ${request.requestCode} เรียบร้อยแล้ว`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
+        await loadAppData(currentUser, { silent: true });
+      }
+    });
   };
 
   const handleDispatchItem = async (request: BorrowRequest, item: BorrowRequestItem) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await dispatchRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
-      await loadAppData(currentUser, { silent: true });
-      showToast(`บันทึกจ่ายของ ${item.equipmentCode} ให้ผู้ยืมแล้ว`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
-      await loadAppData(currentUser, { silent: true });
-    }
+    await runBusyAction(`dispatch-item-${item.id}`, async () => {
+      try {
+        await dispatchRequestItemInDb(request, item, currentUser.name, todayIso, currentUser.id);
+        await loadAppData(currentUser, { silent: true });
+        showToast(`บันทึกจ่ายของ ${item.equipmentCode} ให้ผู้ยืมแล้ว`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกการจ่ายของได้'));
+        await loadAppData(currentUser, { silent: true });
+      }
+    });
   };
 
   const handleAdminConfirmReturn = async (
@@ -546,50 +587,58 @@ export default function App() {
     note: string
   ) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await confirmReturnItemInDb(request, item, todayIso, condition, note);
-      setReturnTarget(null);
-      await loadAppData(currentUser, { silent: true });
-      showToast(`บันทึกรับคืน ${item.equipmentCode} เรียบร้อยแล้ว`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกรับคืนอุปกรณ์ได้'));
-    }
+    await runBusyAction('return-submit', async () => {
+      try {
+        await confirmReturnItemInDb(request, item, todayIso, condition, note);
+        setReturnTarget(null);
+        await loadAppData(currentUser, { silent: true });
+        showToast(`บันทึกรับคืน ${item.equipmentCode} เรียบร้อยแล้ว`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถบันทึกรับคืนอุปกรณ์ได้'));
+      }
+    });
   };
 
   // Inventory actions
   const handleAddEquipment = async (item: Omit<EquipmentItem, 'id'>) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      const created = await createEquipmentInDb(item, categories);
-      const refreshedCats = await fetchCategories();
-      setCategories(refreshedCats);
-      setEquipment((prev) => [created, ...prev]);
-      showToast(`เพิ่มอุปกรณ์ ${created.name} (${created.code}) แล้ว`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถเพิ่มอุปกรณ์ได้'));
-    }
+    await runBusyAction('save-equipment', async () => {
+      try {
+        const created = await createEquipmentInDb(item, categories);
+        const refreshedCats = await fetchCategories();
+        setCategories(refreshedCats);
+        setEquipment((prev) => [created, ...prev]);
+        showToast(`เพิ่มอุปกรณ์ ${created.name} (${created.code}) แล้ว`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถเพิ่มอุปกรณ์ได้'));
+      }
+    });
   };
 
   const handleUpdateEquipment = async (updated: EquipmentItem) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      const saved = await updateEquipmentInDb(updated, categories);
-      setEquipment((prev) => prev.map((eq) => (eq.id === saved.id ? saved : eq)));
-      showToast(`อัปเดตข้อมูล ${saved.name} แล้ว`);
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้'));
-    }
+    await runBusyAction(`update-eq-${updated.id}`, async () => {
+      try {
+        const saved = await updateEquipmentInDb(updated, categories);
+        setEquipment((prev) => prev.map((eq) => (eq.id === saved.id ? saved : eq)));
+        showToast(`อัปเดตข้อมูล ${saved.name} แล้ว`);
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถอัปเดตข้อมูลอุปกรณ์ได้'));
+      }
+    });
   };
 
   const handleDeleteEquipment = async (id: string) => {
     if (!currentUser || currentUser.role !== UserRole.ADMIN) return;
-    try {
-      await deleteEquipmentInDb(id);
-      setEquipment((prev) => prev.filter((eq) => eq.id !== id));
-      showToast('ลบรายการอุปกรณ์ออกจากคลังแล้ว');
-    } catch (err) {
-      showToast(translateSupabaseError(err, 'ไม่สามารถลบอุปกรณ์ได้'));
-    }
+    await runBusyAction(`delete-eq-${id}`, async () => {
+      try {
+        await deleteEquipmentInDb(id);
+        setEquipment((prev) => prev.filter((eq) => eq.id !== id));
+        showToast('ลบรายการอุปกรณ์ออกจากคลังแล้ว');
+      } catch (err) {
+        showToast(translateSupabaseError(err, 'ไม่สามารถลบอุปกรณ์ได้'));
+      }
+    });
   };
 
   if (authLoading) {
@@ -646,6 +695,7 @@ export default function App() {
                   equipment={equipment}
                   requests={requests}
                   todayIso={todayIso}
+                  busyActionKey={busyActionKey}
                   onApproveEntireRequest={(req) => void handleApproveEntireRequest(req)}
                   onRequestRejectEntire={(req) =>
                     setRejectTarget({ scope: 'request', request: req })
@@ -662,6 +712,7 @@ export default function App() {
                   requests={requests}
                   equipment={equipment}
                   todayIso={todayIso}
+                  busyActionKey={busyActionKey}
                   onApproveEntireRequest={(req) => void handleApproveEntireRequest(req)}
                   onApproveItem={(req, item) => void handleApproveItem(req, item)}
                   onRequestRejectEntire={(req) =>
@@ -680,6 +731,7 @@ export default function App() {
                 <AdminInventoryView
                   equipment={equipment}
                   categories={categories}
+                  busyActionKey={busyActionKey}
                   onAddEquipment={(item) => void handleAddEquipment(item)}
                   onUpdateEquipment={(item) => void handleUpdateEquipment(item)}
                   onDeleteEquipment={(id) => void handleDeleteEquipment(id)}
@@ -690,6 +742,7 @@ export default function App() {
                   equipment={equipment}
                   requests={requests}
                   todayIso={todayIso}
+                  busyActionKey={busyActionKey}
                   onDispatchItem={(req, item) => void handleDispatchItem(req, item)}
                   onRequestReturnItem={(req, item) => setReturnTarget({ request: req, item })}
                 />
@@ -737,6 +790,7 @@ export default function App() {
                   user={currentUser}
                   requests={requests}
                   todayIso={todayIso}
+                  busyActionKey={busyActionKey}
                   onGoBorrow={() => setUserTab('borrow')}
                   onGoHistory={() => setUserTab('history')}
                   onCancelRequest={(id) => void handleCancelRequest(id)}
@@ -757,6 +811,7 @@ export default function App() {
                   todayIso={todayIso}
                   defaultBorrowDate={defaultBorrowDate}
                   defaultDueDate={defaultDueDate}
+                  isSubmitting={busyActionKey === 'submit-borrow'}
                   onSubmitBorrow={(payload) => void handleSubmitBorrow(payload)}
                 />
               )}
@@ -778,6 +833,7 @@ export default function App() {
       <ReturnModal
         target={returnTarget}
         todayIso={todayIso}
+        isSubmitting={busyActionKey === 'return-submit'}
         onClose={() => setReturnTarget(null)}
         onConfirmReturn={(req, item, cond, note) =>
           void handleAdminConfirmReturn(req, item, cond, note)
@@ -787,6 +843,7 @@ export default function App() {
       {/* Admin Reject Reason Modal */}
       <RejectReasonModal
         target={rejectTarget}
+        isSubmitting={busyActionKey === 'reject-submit'}
         onClose={() => setRejectTarget(null)}
         onConfirmReject={(reason) => void handleConfirmReject(reason)}
       />

@@ -3,6 +3,7 @@ import {
   Calendar,
   ChevronDown,
   ChevronUp,
+  Loader2,
   LogOut,
   Mail,
   MapPin,
@@ -46,6 +47,7 @@ interface UserHomeViewProps {
   onPrintSlip?: (request: BorrowRequest) => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
+  busyActionKey?: string | null;
 }
 
 export function UserHomeView({
@@ -61,6 +63,7 @@ export function UserHomeView({
   onPrintSlip,
   onRefresh,
   isRefreshing = false,
+  busyActionKey = null,
 }: UserHomeViewProps) {
   const [profileSheetOpen, setProfileSheetOpen] = useState(false);
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
@@ -280,10 +283,18 @@ export function UserHomeView({
                       {summary.canUserCancel && (
                         <button
                           type="button"
+                          disabled={busyActionKey === `cancel-${req.id}`}
                           onClick={() => onCancelRequest(req.id)}
-                          className="h-9 px-3.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 text-xs font-semibold text-rose-700 transition-colors whitespace-nowrap"
+                          className="h-9 px-3.5 rounded-xl border border-rose-200 bg-white hover:bg-rose-50 disabled:opacity-60 text-xs font-semibold text-rose-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
-                          ยกเลิกใบคำขอ
+                          {busyActionKey === `cancel-${req.id}` ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              กำลังยกเลิก...
+                            </>
+                          ) : (
+                            'ยกเลิกใบคำขอ'
+                          )}
                         </button>
                       )}
                       {onPrintSlip && (

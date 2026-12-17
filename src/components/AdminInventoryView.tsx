@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   LayoutGrid,
   List,
+  Loader2,
   MapPin,
   Pencil,
   Plus,
@@ -22,6 +23,7 @@ import { EquipmentStatusLabel } from './StatusBadge';
 interface AdminInventoryViewProps {
   equipment: EquipmentItem[];
   categories: CategoryItem[];
+  busyActionKey?: string | null;
   onAddEquipment: (item: Omit<EquipmentItem, 'id'>) => void;
   onUpdateEquipment: (item: EquipmentItem) => void;
   onDeleteEquipment: (id: string) => void;
@@ -30,6 +32,7 @@ interface AdminInventoryViewProps {
 export function AdminInventoryView({
   equipment,
   categories,
+  busyActionKey = null,
   onAddEquipment,
   onUpdateEquipment,
   onDeleteEquipment,
@@ -156,25 +159,56 @@ export function AdminInventoryView({
         </button>
       </div>
 
-      {/* Controls Row */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-md">
-          <Search
-            className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
-            aria-hidden="true"
-          />
-          <input
-            type="search"
-            autoComplete="off"
-            aria-label="ค้นหาอุปกรณ์ในคลัง"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="ค้นหาชื่ออุปกรณ์ รหัสครุภัณฑ์ S/N สถานที่..."
-            className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
-          />
+      {/* Controls Row: Search + Category Dropdown + View Toggle */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+          <div className="relative flex-1 min-w-0 max-w-md">
+            <Search
+              className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2"
+              aria-hidden="true"
+            />
+            <input
+              type="search"
+              autoComplete="off"
+              aria-label="ค้นหาอุปกรณ์ในคลัง"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="ค้นหาชื่ออุปกรณ์ รหัสครุภัณฑ์ S/N สถานที่..."
+              className="w-full h-10 pl-9 pr-3.5 rounded-xl bg-white border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+            />
+          </div>
+
+          <div className="w-full sm:w-64 shrink-0">
+            <label htmlFor="admin-inventory-category" className="sr-only">
+              กรองตามหมวดหมู่อุปกรณ์
+            </label>
+            <select
+              id="admin-inventory-category"
+              aria-label="กรองตามหมวดหมู่อุปกรณ์"
+              value={selectedCategoryId}
+              onChange={(e) => setSelectedCategoryId(e.target.value)}
+              className="w-full h-10 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+            >
+              <option value="all">หมวดหมู่: ทั้งหมด ({equipment.length})</option>
+              {categories.map((cat) => {
+                const count = filterEquipment(
+                  equipment,
+                  '',
+                  String(cat.id),
+                  false,
+                  categories
+                ).length;
+                return (
+                  <option key={cat.id} value={String(cat.id)}>
+                    {cat.name} ({count})
+                  </option>
+                );
+              })}
+            </select>
+          </div>
         </div>
 
-        <div className="hidden md:inline-flex p-1 bg-slate-100 rounded-xl self-start">
+        <div className="hidden md:inline-flex p-1 bg-slate-100 rounded-xl shrink-0 self-start md:self-auto">
           <button
             type="button"
             onClick={() => setViewMode('grid')}
@@ -200,75 +234,6 @@ export function AdminInventoryView({
             ตารางข้อมูล
           </button>
         </div>
-      </div>
-
-      {/* Mobile Category Filter Dropdown (< md) */}
-      <div className="md:hidden">
-        <label
-          htmlFor="admin-inventory-category"
-          className="block text-xs font-semibold text-slate-700 mb-1.5"
-        >
-          หมวดหมู่อุปกรณ์
-        </label>
-        <select
-          id="admin-inventory-category"
-          aria-label="กรองตามหมวดหมู่"
-          value={selectedCategoryId}
-          onChange={(e) => setSelectedCategoryId(e.target.value)}
-          className="w-full h-11 px-3.5 rounded-xl bg-white border border-slate-200 text-sm font-medium text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
-        >
-          <option value="all">ทั้งหมด ({equipment.length})</option>
-          {categories.map((cat) => {
-            const count = filterEquipment(equipment, '', String(cat.id), false, categories).length;
-            return (
-              <option key={cat.id} value={String(cat.id)}>
-                {cat.name} ({count})
-              </option>
-            );
-          })}
-        </select>
-      </div>
-
-      {/* Desktop Category Filter Tabs (md+) */}
-      <div
-        className="hidden md:flex items-center flex-wrap gap-2 pb-1"
-        role="tablist"
-        aria-label="กรองตามหมวดหมู่"
-      >
-        <button
-          key="all"
-          type="button"
-          role="tab"
-          aria-selected={selectedCategoryId === 'all'}
-          onClick={() => setSelectedCategoryId('all')}
-          className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
-            selectedCategoryId === 'all'
-              ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
-              : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-          }`}
-        >
-          ทั้งหมด ({equipment.length})
-        </button>
-
-        {categories.map((cat) => {
-          const active = String(selectedCategoryId) === String(cat.id);
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setSelectedCategoryId(String(cat.id))}
-              className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
-                active
-                  ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              {cat.name}
-            </button>
-          );
-        })}
       </div>
 
       {filtered.length === 0 ? (
@@ -320,7 +285,10 @@ export function AdminInventoryView({
               <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
                 <button
                   type="button"
-                  disabled={item.status === EquipmentStatus.BORROWED}
+                  disabled={
+                    item.status === EquipmentStatus.BORROWED ||
+                    busyActionKey === `update-eq-${item.id}`
+                  }
                   onClick={() => toggleMaintenance(item)}
                   className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
                     item.status === EquipmentStatus.BORROWED
@@ -331,11 +299,20 @@ export function AdminInventoryView({
                         : 'border-slate-200 text-slate-600 hover:bg-slate-50'
                   }`}
                 >
-                  <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
-                  {item.status === EquipmentStatus.MAINTENANCE ||
-                  item.status === EquipmentStatus.DAMAGED
-                    ? 'เปิดใช้งาน'
-                    : 'ส่งซ่อม'}
+                  {busyActionKey === `update-eq-${item.id}` ? (
+                    <>
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                      กำลังบันทึก...
+                    </>
+                  ) : (
+                    <>
+                      <Wrench className="w-3.5 h-3.5" aria-hidden="true" />
+                      {item.status === EquipmentStatus.MAINTENANCE ||
+                      item.status === EquipmentStatus.DAMAGED
+                        ? 'เปิดใช้งาน'
+                        : 'ส่งซ่อม'}
+                    </>
+                  )}
                 </button>
 
                 <div className="flex items-center gap-1.5">
@@ -349,7 +326,10 @@ export function AdminInventoryView({
                   </button>
                   <button
                     type="button"
-                    disabled={item.status === EquipmentStatus.BORROWED}
+                    disabled={
+                      item.status === EquipmentStatus.BORROWED ||
+                      busyActionKey === `delete-eq-${item.id}`
+                    }
                     aria-label={`ลบ ${item.name}`}
                     onClick={() => onDeleteEquipment(item.id)}
                     className={`w-8 h-8 rounded-lg border flex items-center justify-center ${
@@ -358,7 +338,11 @@ export function AdminInventoryView({
                         : 'border-slate-200 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600'
                     }`}
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    {busyActionKey === `delete-eq-${item.id}` ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    ) : (
+                      <Trash2 className="w-3.5 h-3.5" />
+                    )}
                   </button>
                 </div>
               </div>

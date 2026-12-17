@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import {
+  CalendarRange,
   ChevronDown,
   ChevronUp,
   MapPin,
   Package,
   Printer,
+  RotateCcw,
   Search,
 } from 'lucide-react';
 import { BorrowItemStatus, BorrowRequest, UserAccount } from '../types/equipment';
@@ -38,10 +40,26 @@ export function UserHistoryView({
 }: UserHistoryViewProps) {
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | 'returned' | 'rejected'>('all');
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
 
   const completedRequests = getUserHistoryRequests(requests, user.id, todayIso);
-  const filtered = filterRequests(completedRequests, query, statusFilter, todayIso);
+  const statusAndQueryFiltered = filterRequests(
+    completedRequests,
+    query,
+    statusFilter,
+    todayIso
+  );
+  const filtered = statusAndQueryFiltered.filter((req) => {
+    const targetDate = req.borrowDate || req.createdAt || '';
+    if (!targetDate) return true;
+    if (startDate && targetDate < startDate) return false;
+    if (endDate && targetDate > endDate) return false;
+    return true;
+  });
+
+  const hasDateFilter = Boolean(startDate || endDate);
 
   const toggleExpand = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -76,31 +94,98 @@ export function UserHistoryView({
         </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div
-        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
-        role="tablist"
-        aria-label="กรองประวัติตามสถานะ"
-      >
-        {STATUS_TABS.map((tab) => {
-          const active = statusFilter === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setStatusFilter(tab.id)}
-              className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
-                active
-                  ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
-                  : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
-              }`}
-            >
-              {tab.label}
-            </button>
-          );
-        })}
+      {/* Status & Date Range Filter Bar */}
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
+        <div
+          className="flex items-center gap-2 overflow-x-auto no-scrollbar"
+          role="tablist"
+          aria-label="กรองประวัติตามสถานะ"
+        >
+          {STATUS_TABS.map((tab) => {
+            const active = statusFilter === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStatusFilter(tab.id)}
+                className={`px-4 py-2 rounded-full text-xs font-medium transition-colors whitespace-nowrap shrink-0 border ${
+                  active
+                    ? 'bg-[#0D7A6E] text-white border-[#0D7A6E]'
+                    : 'bg-white text-slate-600 border-slate-200 hover:border-slate-300'
+                }`}
+              >
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pt-3 border-t border-slate-100 flex flex-col md:flex-row md:items-end justify-between gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1 max-w-xl">
+            <div>
+              <label
+                htmlFor="user-history-start-date"
+                className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 mb-1"
+              >
+                <CalendarRange className="w-3.5 h-3.5 text-[#0D7A6E]" aria-hidden="true" />
+                ตั้งแต่วันที่ (วันที่ขอยืม)
+              </label>
+              <input
+                id="user-history-start-date"
+                type="date"
+                autoComplete="off"
+                value={startDate}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setStartDate(next);
+                  if (next && endDate && endDate < next) {
+                    setEndDate(next);
+                  }
+                }}
+                className="w-full h-10 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="user-history-end-date"
+                className="block text-xs font-semibold text-slate-700 mb-1"
+              >
+                ถึงวันที่
+              </label>
+              <input
+                id="user-history-end-date"
+                type="date"
+                autoComplete="off"
+                min={startDate || undefined}
+                value={endDate}
+                onChange={(e) => setEndDate(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-[#0D7A6E]/25 focus:border-[#0D7A6E]"
+              />
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between md:justify-end gap-3">
+            <span className="text-xs text-slate-500 tabular-nums">
+              แสดง {filtered.length} จาก {completedRequests.length} ใบคำขอ
+            </span>
+            {hasDateFilter && (
+              <button
+                type="button"
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                }}
+                className="h-9 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                ล้างช่วงวันที่
+              </button>
+            )}
+          </div>
+        </div>
       </div>
 
       {filtered.length === 0 ? (
@@ -212,11 +297,11 @@ export function UserHistoryView({
                             </span>
                             <EquipmentIcon category={item.equipmentCategory} size="sm" />
                             <div className="min-w-0 space-y-0.5">
-                              <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                                {item.equipmentName}
-                              </div>
-                              <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                                รหัส {item.equipmentCode}
+                              <div className="text-xs sm:text-sm font-semibold text-slate-900">
+                                {item.equipmentName}{' '}
+                                <span className="font-mono text-xs font-normal text-slate-500 tabular-nums">
+                                  (รหัส {item.equipmentCode})
+                                </span>
                               </div>
                               {item.status === BorrowItemStatus.RETURNED && (
                                 <div className="text-[11px] text-slate-600">

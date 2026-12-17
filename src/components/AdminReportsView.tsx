@@ -4,9 +4,11 @@ import {
   Boxes,
   Calendar,
   CalendarRange,
+  Check,
   Clock,
   Download,
   FileSpreadsheet,
+  Loader2,
   PackageCheck,
   Phone,
   RotateCcw,
@@ -36,6 +38,7 @@ interface AdminReportsViewProps {
   equipment: EquipmentItem[];
   requests: BorrowRequest[];
   todayIso: string;
+  busyActionKey?: string | null;
   onDispatchItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
   onRequestReturnItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
 }
@@ -72,6 +75,7 @@ export function AdminReportsView({
   equipment,
   requests,
   todayIso,
+  busyActionKey = null,
   onDispatchItem,
   onRequestReturnItem,
 }: AdminReportsViewProps) {
@@ -79,6 +83,7 @@ export function AdminReportsView({
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [startDate, setStartDate] = useState<string>(() => shiftIsoDays(todayIso, -30));
   const [endDate, setEndDate] = useState<string>(() => shiftIsoDays(todayIso, 30));
+  const [exportState, setExportState] = useState<'idle' | 'exporting' | 'done'>('idle');
 
   // Report 1: Grouped equipment by category
   const equipmentByCategory = useMemo(() => {
@@ -250,8 +255,8 @@ export function AdminReportsView({
     {
       id: 'outstanding',
       number: 'รายงาน 4',
-      title: 'รายงานของค้างคืน',
-      subtitle: 'จ่ายของแล้ว กำลังยืม / เกินกำหนด',
+      title: 'รายงานยังไม่คืน / คืนล่าช้า',
+      subtitle: 'จ่ายของแล้ว ยังไม่คืน / คืนล่าช้า',
       count: outstandingRows.length,
       accent: overdueCount > 0 ? 'rose' : 'teal',
       icon: <AlertTriangle className="w-4 h-4" aria-hidden="true" />,
@@ -259,31 +264,33 @@ export function AdminReportsView({
   ];
 
   const handleExportCurrentCsv = () => {
-    if (activeReport === 'equipment') {
-      downloadCsvFile(
-        equipmentReportToCsv(filteredEquipment),
-        `av-report-1-equipment-${todayIso}.csv`
-      );
-      return;
-    }
-    if (activeReport === 'period') {
-      downloadCsvFile(
-        periodRequestsReportToCsv(periodRequests),
-        `av-report-2-requests-${startDate || 'all'}-to-${endDate || 'all'}.csv`
-      );
-      return;
-    }
-    if (activeReport === 'pickup') {
-      downloadCsvFile(
-        awaitingPickupReportToCsv(requests),
-        `av-report-3-awaiting-pickup-${todayIso}.csv`
-      );
-      return;
-    }
-    downloadCsvFile(
-      outstandingLoansReportToCsv(requests, todayIso),
-      `av-report-4-outstanding-loans-${todayIso}.csv`
-    );
+    if (exportState === 'exporting') return;
+    setExportState('exporting');
+    window.setTimeout(() => {
+      if (activeReport === 'equipment') {
+        downloadCsvFile(
+          equipmentReportToCsv(filteredEquipment),
+          `av-report-1-equipment-${todayIso}.csv`
+        );
+      } else if (activeReport === 'period') {
+        downloadCsvFile(
+          periodRequestsReportToCsv(periodRequests),
+          `av-report-2-requests-${startDate || 'all'}-to-${endDate || 'all'}.csv`
+        );
+      } else if (activeReport === 'pickup') {
+        downloadCsvFile(
+          awaitingPickupReportToCsv(requests),
+          `av-report-3-awaiting-pickup-${todayIso}.csv`
+        );
+      } else {
+        downloadCsvFile(
+          outstandingLoansReportToCsv(requests, todayIso),
+          `av-report-4-outstanding-loans-${todayIso}.csv`
+        );
+      }
+      setExportState('done');
+      window.setTimeout(() => setExportState('idle'), 1600);
+    }, 220);
   };
 
   return (
@@ -299,17 +306,32 @@ export function AdminReportsView({
             รายงานสรุปข้อมูล (4 รูปแบบ)
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            ตรวจสอบคลังอุปกรณ์ สถิติคำขอยืมตามช่วงเวลา รายการรอรับของ และรายการค้างคืน พร้อมส่งออก CSV
+            ตรวจสอบคลังอุปกรณ์ สถิติคำขอยืมตามช่วงเวลา รายการรอรับของ และรายการยังไม่คืน / คืนล่าช้า พร้อมส่งออก CSV
           </p>
         </div>
 
         <button
           type="button"
+          disabled={exportState === 'exporting'}
           onClick={handleExportCurrentCsv}
-          className="h-10 px-4 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0"
+          className="h-10 px-4 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-75 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0"
         >
-          <Download className="w-4 h-4" aria-hidden="true" />
-          ส่งออกรายงานนี้ (CSV)
+          {exportState === 'exporting' ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+              กำลังส่งออก...
+            </>
+          ) : exportState === 'done' ? (
+            <>
+              <Check className="w-4 h-4" aria-hidden="true" />
+              ดาวน์โหลด CSV แล้ว
+            </>
+          ) : (
+            <>
+              <Download className="w-4 h-4" aria-hidden="true" />
+              ส่งออกรายงานนี้ (CSV)
+            </>
+          )}
         </button>
       </div>
 
@@ -450,11 +472,17 @@ export function AdminReportsView({
                           {eq.category}
                         </td>
                         <td className="py-3 px-4">
-                          <div className="font-mono text-xs text-slate-500 tabular-nums">
-                            {eq.code}
-                            {eq.serialNumber ? ` · S/N: ${eq.serialNumber}` : ''}
+                          <div className="font-semibold text-slate-900">
+                            {eq.name}{' '}
+                            <span className="font-mono text-xs font-normal text-slate-500 tabular-nums">
+                              (รหัส {eq.code})
+                            </span>
                           </div>
-                          <div className="font-semibold text-slate-900">{eq.name}</div>
+                          {eq.serialNumber && (
+                            <div className="font-mono text-[11px] text-slate-500 tabular-nums">
+                              S/N: {eq.serialNumber}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-600 max-w-xs">
                           <div>{eq.description || '-'}</div>
@@ -620,9 +648,11 @@ export function AdminReportsView({
                             <div className="text-[11px] text-slate-500">{req.department}</div>
                           </td>
                           <td className="py-3 px-4">
-                            <div className="font-medium text-slate-900">{item.equipmentName}</div>
-                            <div className="font-mono text-[11px] text-slate-500">
-                              {item.equipmentCode}
+                            <div className="font-medium text-slate-900">
+                              {item.equipmentName}{' '}
+                              <span className="font-mono text-xs font-normal text-slate-500">
+                                (รหัส {item.equipmentCode})
+                              </span>
                             </div>
                           </td>
                           <td className="py-3 px-4 text-xs text-slate-600 whitespace-nowrap tabular-nums">
@@ -694,9 +724,14 @@ export function AdminReportsView({
                         {request.requestCode}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{item.equipmentName}</div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          {item.equipmentCode} · เก็บที่ {item.equipmentLocation}
+                        <div className="font-semibold text-slate-900">
+                          {item.equipmentName}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-500">
+                            (รหัส {item.equipmentCode})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          เก็บที่ {item.equipmentLocation}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -718,11 +753,21 @@ export function AdminReportsView({
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <button
                           type="button"
+                          disabled={busyActionKey === `dispatch-item-${item.id}`}
                           onClick={() => onDispatchItem(request, item)}
-                          className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                          className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                         >
-                          <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                          จ่ายของแล้ว
+                          {busyActionKey === `dispatch-item-${item.id}` ? (
+                            <>
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                              กำลังบันทึก...
+                            </>
+                          ) : (
+                            <>
+                              <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                              จ่ายของแล้ว
+                            </>
+                          )}
                         </button>
                       </td>
                     </tr>
@@ -740,23 +785,23 @@ export function AdminReportsView({
           <div className="px-5 py-4 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-sm font-bold text-slate-900">
-                รายงานอุปกรณ์ค้างคืน / กำลังถูกยืม ({outstandingRows.length} ชิ้น)
+                รายงานอุปกรณ์ที่ยังไม่คืน / คืนล่าช้า ({outstandingRows.length} ชิ้น)
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                รายการที่จ่ายของไปแล้วและยังไม่ได้รับคืน (ไฮไลต์สีแดงสำหรับรายการที่เกินกำหนดคืน)
+                รายการที่จ่ายของไปแล้วและยังไม่ได้รับคืน (ไฮไลต์สีแดงสำหรับรายการที่คืนล่าช้า / เกินกำหนดคืน)
               </p>
             </div>
             {overdueCount > 0 && (
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg bg-rose-100 text-rose-700 text-xs font-bold tabular-nums">
                 <AlertTriangle className="w-3.5 h-3.5" aria-hidden="true" />
-                เกินกำหนดคืน {overdueCount} ชิ้น
+                คืนล่าช้า / เกินกำหนด {overdueCount} ชิ้น
               </span>
             )}
           </div>
 
           {outstandingRows.length === 0 ? (
             <div className="p-10 text-center text-sm text-slate-500">
-              ไม่มีอุปกรณ์ค้างคืนในขณะนี้
+              ไม่มีอุปกรณ์ที่ยังไม่คืนในขณะนี้
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -781,9 +826,14 @@ export function AdminReportsView({
                         {request.requestCode}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-semibold text-slate-900">{item.equipmentName}</div>
-                        <div className="font-mono text-[11px] text-slate-500">
-                          {item.equipmentCode} · {request.usageLocation}
+                        <div className="font-semibold text-slate-900">
+                          {item.equipmentName}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-500">
+                            (รหัส {item.equipmentCode})
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          {request.usageLocation}
                         </div>
                       </td>
                       <td className="py-3 px-4">

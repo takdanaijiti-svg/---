@@ -6,6 +6,7 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronUp,
+  Loader2,
   MapPin,
   Package,
   PackageCheck,
@@ -36,6 +37,7 @@ interface AdminRequestsViewProps {
   requests: BorrowRequest[];
   equipment: EquipmentItem[];
   todayIso: string;
+  busyActionKey?: string | null;
   onApproveEntireRequest: (request: BorrowRequest) => void;
   onApproveItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
   onRequestRejectEntire: (request: BorrowRequest) => void;
@@ -59,6 +61,7 @@ export function AdminRequestsView({
   requests,
   equipment,
   todayIso,
+  busyActionKey = null,
   onApproveEntireRequest,
   onApproveItem,
   onRequestRejectEntire,
@@ -221,16 +224,22 @@ export function AdminRequestsView({
                       />
                     </div>
 
+                    {/* Prominent Borrower Name & Department */}
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 pt-0.5">
+                      <span className="text-base sm:text-lg font-bold text-slate-900">
+                        {req.borrowerName}
+                      </span>
+                      <span className="text-xs sm:text-sm font-medium text-slate-500">
+                        ({req.department})
+                      </span>
+                    </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-5 gap-y-1.5 text-xs text-slate-600">
-                      <div className="font-semibold text-slate-900 truncate">
-                        {req.borrowerName}{' '}
-                        <span className="font-normal text-slate-500">({req.department})</span>
-                      </div>
                       <div className="inline-flex items-center gap-1.5 tabular-nums">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         <span>{req.phone}</span>
                       </div>
-                      <div className="inline-flex items-center gap-1.5 min-w-0">
+                      <div className="inline-flex items-center gap-1.5 min-w-0 sm:col-span-1 lg:col-span-2">
                         <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                         <span className="truncate">{req.usageLocation}</span>
                       </div>
@@ -253,6 +262,15 @@ export function AdminRequestsView({
                       <span className="font-medium text-slate-700">วัตถุประสงค์:</span>{' '}
                       {req.purpose}
                     </p>
+
+                    {!isExpanded && req.items.length > 0 && (
+                      <div className="text-xs text-slate-700 bg-slate-50 border border-slate-200/80 rounded-lg px-3 py-1.5 truncate">
+                        <span className="font-semibold text-slate-500">อุปกรณ์: </span>
+                        {req.items
+                          .map((i) => `${i.equipmentName} (รหัส ${i.equipmentCode})`)
+                          .join(', ')}
+                      </div>
+                    )}
                   </div>
 
                   {/* Request-Level Actions */}
@@ -261,17 +279,29 @@ export function AdminRequestsView({
                       <>
                         <button
                           type="button"
-                          disabled={pendingConflictCount > 0}
+                          disabled={
+                            pendingConflictCount > 0 ||
+                            busyActionKey === `approve-req-${req.id}`
+                          }
                           title={
                             pendingConflictCount > 0
                               ? 'มีอุปกรณ์บางรายการไม่ว่างหรือคิวซ้อน กรุณาอนุมัติแยกเป็นรายชิ้น'
                               : 'อนุมัติรายการที่รอทั้งหมดในใบนี้'
                           }
                           onClick={() => onApproveEntireRequest(req)}
-                          className="h-9 px-3.5 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                          className="h-9 px-3.5 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                         >
-                          <CheckCheck className="w-4 h-4" aria-hidden="true" />
-                          อนุมัติทั้งใบ ({summary.pending})
+                          {busyActionKey === `approve-req-${req.id}` ? (
+                            <>
+                              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                              กำลังอนุมัติ...
+                            </>
+                          ) : (
+                            <>
+                              <CheckCheck className="w-4 h-4" aria-hidden="true" />
+                              อนุมัติทั้งใบ ({summary.pending})
+                            </>
+                          )}
                         </button>
                         <button
                           type="button"
@@ -287,17 +317,29 @@ export function AdminRequestsView({
                     {summary.approved > 0 && (
                       <button
                         type="button"
-                        disabled={approvedConflictCount > 0}
+                        disabled={
+                          approvedConflictCount > 0 ||
+                          busyActionKey === `dispatch-req-${req.id}`
+                        }
                         title={
                           approvedConflictCount > 0
                             ? 'มีอุปกรณ์บางรายการไม่ว่างในคลัง กรุณาจ่ายของแยกเป็นรายชิ้น'
                             : 'ยืนยันจ่ายของทั้งหมดที่อนุมัติแล้ว'
                         }
                         onClick={() => onDispatchEntireRequest(req)}
-                        className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+                        className="h-9 px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                       >
-                        <PackageCheck className="w-4 h-4" aria-hidden="true" />
-                        จ่ายของแล้วทั้งใบ ({summary.approved})
+                        {busyActionKey === `dispatch-req-${req.id}` ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                            กำลังบันทึก...
+                          </>
+                        ) : (
+                          <>
+                            <PackageCheck className="w-4 h-4" aria-hidden="true" />
+                            จ่ายของแล้วทั้งใบ ({summary.approved})
+                          </>
+                        )}
                       </button>
                     )}
 
@@ -369,11 +411,11 @@ export function AdminRequestsView({
                               <EquipmentIcon category={item.equipmentCategory} size="sm" />
                               <div className="min-w-0 space-y-1 flex-1">
                                 <div className="flex flex-wrap items-center gap-2">
-                                  <span className="text-xs sm:text-sm font-semibold text-slate-900">
-                                    {item.equipmentName}
-                                  </span>
-                                  <span className="text-[11px] font-mono text-slate-500 tabular-nums">
-                                    {item.equipmentCode}
+                                  <span className="text-sm font-semibold text-slate-900">
+                                    {item.equipmentName}{' '}
+                                    <span className="font-mono text-xs font-normal text-slate-500 tabular-nums">
+                                      (รหัส {item.equipmentCode})
+                                    </span>
                                   </span>
                                   <BorrowItemStatusLabel
                                     status={item.status}
@@ -413,12 +455,24 @@ export function AdminRequestsView({
                                 <>
                                   <button
                                     type="button"
-                                    disabled={conflict.hasConflict}
+                                    disabled={
+                                      conflict.hasConflict ||
+                                      busyActionKey === `approve-item-${item.id}`
+                                    }
                                     onClick={() => onApproveItem(req, item)}
-                                    className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
+                                    className="h-8 px-3 rounded-lg bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1 transition-colors"
                                   >
-                                    <Check className="w-3.5 h-3.5" aria-hidden="true" />
-                                    อนุมัติ
+                                    {busyActionKey === `approve-item-${item.id}` ? (
+                                      <>
+                                        <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                        กำลังอนุมัติ...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                                        อนุมัติ
+                                      </>
+                                    )}
                                   </button>
                                   <button
                                     type="button"
@@ -434,12 +488,24 @@ export function AdminRequestsView({
                               {item.status === BorrowItemStatus.APPROVED && (
                                 <button
                                   type="button"
-                                  disabled={conflict.hasConflict}
+                                  disabled={
+                                    conflict.hasConflict ||
+                                    busyActionKey === `dispatch-item-${item.id}`
+                                  }
                                   onClick={() => onDispatchItem(req, item)}
-                                  className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-45 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                                  className="h-8 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-700 disabled:opacity-55 disabled:cursor-not-allowed text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
                                 >
-                                  <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                                  จ่ายของแล้ว
+                                  {busyActionKey === `dispatch-item-${item.id}` ? (
+                                    <>
+                                      <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                                      กำลังบันทึก...
+                                    </>
+                                  ) : (
+                                    <>
+                                      <PackageCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                                      จ่ายของแล้ว
+                                    </>
+                                  )}
                                 </button>
                               )}
 

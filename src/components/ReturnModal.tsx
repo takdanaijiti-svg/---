@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Calendar, X } from 'lucide-react';
+import { Calendar, Loader2, X } from 'lucide-react';
 import {
   BorrowRequest,
   BorrowRequestItem,
@@ -11,6 +11,7 @@ import { EquipmentIcon } from './EquipmentIcon';
 interface ReturnModalProps {
   target: { request: BorrowRequest; item: BorrowRequestItem } | null;
   todayIso: string;
+  isSubmitting?: boolean;
   onClose: () => void;
   onConfirmReturn: (
     request: BorrowRequest,
@@ -31,6 +32,7 @@ const CONDITION_HINTS: Record<ReturnCondition, string> = {
 export function ReturnModal({
   target,
   todayIso,
+  isSubmitting = false,
   onClose,
   onConfirmReturn,
 }: ReturnModalProps) {
@@ -171,9 +173,17 @@ export function ReturnModal({
             </button>
             <button
               type="submit"
-              className="flex-1 h-11 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors"
+              disabled={isSubmitting}
+              className="flex-1 h-11 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-65 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
-              ยืนยันรับคืนของ
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  กำลังบันทึก...
+                </>
+              ) : (
+                'ยืนยันรับคืนของ'
+              )}
             </button>
           </div>
         </form>

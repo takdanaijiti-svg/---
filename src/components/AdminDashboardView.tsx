@@ -8,6 +8,7 @@ import {
   ClipboardList,
   Clock,
   FileSpreadsheet,
+  Loader2,
   MapPin,
   Package,
   PackageCheck,
@@ -36,6 +37,7 @@ interface AdminDashboardViewProps {
   equipment: EquipmentItem[];
   requests: BorrowRequest[];
   todayIso: string;
+  busyActionKey?: string | null;
   onApproveEntireRequest: (request: BorrowRequest) => void;
   onRequestRejectEntire: (request: BorrowRequest) => void;
   onDispatchItem: (request: BorrowRequest, item: BorrowRequestItem) => void;
@@ -49,6 +51,7 @@ export function AdminDashboardView({
   equipment,
   requests,
   todayIso,
+  busyActionKey = null,
   onApproveEntireRequest,
   onRequestRejectEntire,
   onDispatchItem,
@@ -318,7 +321,9 @@ export function AdminDashboardView({
                 <h2 className="text-sm sm:text-base font-bold text-slate-900">
                   แจ้งเตือนใกล้ครบกำหนด / เกินกำหนด
                 </h2>
-                <p className="text-xs text-slate-500">ติดตามของค้างคืนครบกำหนดภายใน 2 วัน</p>
+                <p className="text-xs text-slate-500">
+                  ติดตามอุปกรณ์ที่ยังไม่คืนและใกล้ครบกำหนดภายใน 2 วัน
+                </p>
               </div>
             </div>
             <span className="text-xs font-semibold text-slate-500 tabular-nums">
@@ -354,7 +359,10 @@ export function AdminDashboardView({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="text-xs font-bold text-slate-900 truncate">
-                          {item.equipmentName}
+                          {item.equipmentName}{' '}
+                          <span className="font-mono font-normal text-slate-500">
+                            (รหัส {item.equipmentCode})
+                          </span>
                         </span>
                         <span
                           className={`px-2 py-0.5 rounded-md text-[11px] font-semibold whitespace-nowrap ${
@@ -366,8 +374,9 @@ export function AdminDashboardView({
                           {badgeText}
                         </span>
                       </div>
-                      <div className="text-[11px] text-slate-600 truncate mt-0.5">
-                        {request.requestCode} · {request.borrowerName} · คืน {formatThaiDate(request.dueDate)}
+                      <div className="text-xs text-slate-700 truncate mt-0.5">
+                        <strong className="font-semibold text-slate-900">{request.borrowerName}</strong>{' '}
+                        · {request.requestCode} · คืน {formatThaiDate(request.dueDate)}
                       </div>
                     </div>
                     <button
@@ -482,10 +491,13 @@ export function AdminDashboardView({
                       <EquipmentIcon category={item.equipmentCategory} size="sm" />
                       <div className="min-w-0">
                         <h3 className="text-sm font-bold text-slate-900 truncate">
-                          {item.equipmentName}
+                          {item.equipmentName}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-500">
+                            (รหัส {item.equipmentCode})
+                          </span>
                         </h3>
                         <p className="text-xs text-slate-500 font-mono tabular-nums">
-                          {request.requestCode} · {item.equipmentCode}
+                          ใบยืม {request.requestCode}
                         </p>
                       </div>
                     </div>
@@ -493,8 +505,11 @@ export function AdminDashboardView({
                   </div>
 
                   <div className="bg-white/90 border border-indigo-100 rounded-xl p-3 space-y-1 text-xs text-slate-600">
-                    <div className="font-semibold text-slate-800">
-                      {request.borrowerName} · {request.department}
+                    <div className="text-sm font-bold text-slate-900">
+                      {request.borrowerName}{' '}
+                      <span className="text-xs font-normal text-slate-500">
+                        · {request.department}
+                      </span>
                     </div>
                     <div className="tabular-nums">
                       เริ่มยืม {formatThaiDate(request.borrowDate)} · โทร {request.phone}
@@ -504,11 +519,21 @@ export function AdminDashboardView({
 
                 <button
                   type="button"
+                  disabled={busyActionKey === `dispatch-item-${item.id}`}
                   onClick={() => onDispatchItem(request, item)}
-                  className="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                  className="w-full h-10 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
                 >
-                  <PackageCheck className="w-4 h-4" aria-hidden="true" />
-                  จ่ายของแล้ว
+                  {busyActionKey === `dispatch-item-${item.id}` ? (
+                    <>
+                      <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                      กำลังบันทึก...
+                    </>
+                  ) : (
+                    <>
+                      <PackageCheck className="w-4 h-4" aria-hidden="true" />
+                      จ่ายของแล้ว
+                    </>
+                  )}
                 </button>
               </article>
             ))}
@@ -560,8 +585,11 @@ export function AdminDashboardView({
                     </div>
 
                     <div className="bg-slate-50 rounded-xl p-3 space-y-1.5 text-xs text-slate-600">
-                      <div className="font-semibold text-slate-800">
-                        {req.borrowerName} · {req.department}
+                      <div className="text-sm font-bold text-slate-900">
+                        {req.borrowerName}{' '}
+                        <span className="text-xs font-normal text-slate-500">
+                          · {req.department}
+                        </span>
                       </div>
                       <div className="flex items-center gap-1.5">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" />
@@ -577,10 +605,13 @@ export function AdminDashboardView({
                           {formatThaiDate(req.borrowDate)} – {formatThaiDate(req.dueDate)}
                         </span>
                       </div>
-                      <div className="pt-1 border-t border-slate-200/70 text-[11px] text-slate-700 space-y-0.5">
+                      <div className="pt-1 border-t border-slate-200/70 text-xs text-slate-700 space-y-0.5">
                         {req.items.slice(0, 3).map((item) => (
                           <div key={item.id} className="truncate">
-                            • [{item.equipmentCode}] {item.equipmentName}
+                            • {item.equipmentName}{' '}
+                            <span className="font-mono text-[11px] text-slate-500">
+                              (รหัส {item.equipmentCode})
+                            </span>
                           </div>
                         ))}
                         {req.items.length > 3 && (
@@ -604,11 +635,21 @@ export function AdminDashboardView({
                       </button>
                       <button
                         type="button"
+                        disabled={busyActionKey === `approve-req-${req.id}`}
                         onClick={() => onApproveEntireRequest(req)}
-                        className="h-9 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
+                        className="h-9 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors"
                       >
-                        <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                        อนุมัติทั้งใบ
+                        {busyActionKey === `approve-req-${req.id}` ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                            กำลังอนุมัติ...
+                          </>
+                        ) : (
+                          <>
+                            <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                            อนุมัติทั้งใบ
+                          </>
+                        )}
                       </button>
                     </div>
                     {req.items.length > 1 && (
@@ -666,10 +707,13 @@ export function AdminDashboardView({
                         <EquipmentIcon category={item.equipmentCategory} size="sm" />
                         <div className="min-w-0">
                           <h3 className="text-sm font-bold text-slate-900 truncate">
-                            {item.equipmentName}
+                            {item.equipmentName}{' '}
+                            <span className="font-mono text-xs font-normal text-slate-500">
+                              (รหัส {item.equipmentCode})
+                            </span>
                           </h3>
                           <p className="text-xs text-slate-500 font-mono tabular-nums">
-                            {request.requestCode} · {item.equipmentCode}
+                            ใบยืม {request.requestCode}
                           </p>
                         </div>
                       </div>
@@ -677,9 +721,11 @@ export function AdminDashboardView({
                     </div>
 
                     <div className="pt-2.5 border-t border-slate-100 space-y-1.5 text-xs text-slate-600">
-                      <div className="font-semibold text-slate-900">
+                      <div className="text-sm font-bold text-slate-900">
                         {request.borrowerName}{' '}
-                        <span className="font-normal text-slate-500">· {request.department}</span>
+                        <span className="text-xs font-normal text-slate-500">
+                          · {request.department}
+                        </span>
                       </div>
                       <div className="flex items-center gap-1.5 tabular-nums">
                         <Phone className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
@@ -746,13 +792,17 @@ export function AdminDashboardView({
                             {request.requestCode}
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-semibold text-slate-900">{item.equipmentName}</div>
-                            <div className="text-xs text-slate-400 font-mono tabular-nums">
-                              {item.equipmentCode}
+                            <div className="font-semibold text-slate-900">
+                              {item.equipmentName}{' '}
+                              <span className="font-mono text-xs font-normal text-slate-500 tabular-nums">
+                                (รหัส {item.equipmentCode})
+                              </span>
                             </div>
                           </td>
                           <td className="py-3.5 px-4">
-                            <div className="font-medium text-slate-900">{request.borrowerName}</div>
+                            <div className="text-sm font-bold text-slate-900">
+                              {request.borrowerName}
+                            </div>
                             <div className="text-xs text-slate-500">
                               {request.department} · {request.phone}
                             </div>

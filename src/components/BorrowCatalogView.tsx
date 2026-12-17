@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Calendar, Check, ChevronDown, Lock, MapPin, Search, X } from 'lucide-react';
+import { Calendar, Check, ChevronDown, Loader2, Lock, MapPin, Search, X } from 'lucide-react';
 import { HOSPITAL_LOCATIONS, OTHER_LOCATION_OPTION } from '../data/constants';
 import {
   CategoryItem,
@@ -21,6 +21,7 @@ interface BorrowCatalogViewProps {
   todayIso: string;
   defaultBorrowDate: string;
   defaultDueDate: string;
+  isSubmitting?: boolean;
   onSubmitBorrow: (payload: {
     equipmentIds: string[];
     usageLocation: string;
@@ -32,7 +33,7 @@ interface BorrowCatalogViewProps {
 }
 
 function formatEquipmentOption(item: EquipmentItem): string {
-  return `[${item.code}] ${item.name} (${item.location})`;
+  return `${item.name} (รหัส ${item.code}) · ${item.location}`;
 }
 
 export function BorrowCatalogView({
@@ -42,6 +43,7 @@ export function BorrowCatalogView({
   todayIso,
   defaultBorrowDate,
   defaultDueDate,
+  isSubmitting = false,
   onSubmitBorrow,
 }: BorrowCatalogViewProps) {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('all');
@@ -193,12 +195,17 @@ export function BorrowCatalogView({
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div>
-        <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-          ทำรายการยืม
-        </h1>
-        <p className="text-xs sm:text-sm text-slate-500 mt-1">
-          เลือกอุปกรณ์ที่ว่างได้พร้อมกันหลายชิ้นและกรอกรายละเอียดการใช้งานในหน้าเดียว เพื่อส่งคำขออนุมัติจากเจ้าหน้าที่
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
+            ทำรายการยืม
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mt-1">
+            เลือกอุปกรณ์ที่ว่างได้พร้อมกันหลายชิ้นและกรอกรายละเอียดการใช้งานในหน้าเดียว เพื่อส่งคำขออนุมัติจากเจ้าหน้าที่
+          </p>
+        </div>
+        <p className="text-xs text-slate-500 shrink-0">
+          ช่องที่มีเครื่องหมาย <span className="text-rose-500 font-bold">*</span> จำเป็นต้องกรอก
         </p>
       </div>
 
@@ -254,6 +261,7 @@ export function BorrowCatalogView({
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
                 เลือกอุปกรณ์ (เฉพาะที่ว่าง · เลือกได้หลายชิ้น)
+                <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>
               </label>
 
               <div className="relative">
@@ -421,7 +429,10 @@ export function BorrowCatalogView({
                       <EquipmentIcon category={item.category} size="sm" />
                       <div className="min-w-0">
                         <div className="text-xs sm:text-sm font-semibold text-slate-900 truncate">
-                          [{item.code}] {item.name}
+                          {item.name}{' '}
+                          <span className="font-mono text-xs font-normal text-slate-600">
+                            (รหัส {item.code})
+                          </span>
                         </div>
                         <div className="text-[11px] text-slate-600 truncate mt-0.5 flex items-center gap-1">
                           <MapPin className="w-3 h-3 text-[#0D7A6E] shrink-0" aria-hidden="true" />
@@ -500,6 +511,7 @@ export function BorrowCatalogView({
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
                 สถานที่ใช้งาน
+                <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>
               </label>
               <div className="relative">
                 <input
@@ -626,6 +638,7 @@ export function BorrowCatalogView({
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
                 วันที่ยืม
+                <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>
               </label>
               <input
                 id="borrow-date"
@@ -667,6 +680,7 @@ export function BorrowCatalogView({
                 className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
               >
                 กำหนดวันคืน
+                <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>
               </label>
               <input
                 id="due-date"
@@ -705,6 +719,7 @@ export function BorrowCatalogView({
               className="block text-xs sm:text-sm font-semibold text-slate-800 mb-1.5"
             >
               วัตถุประสงค์
+              <span className="text-rose-500 ml-0.5" aria-hidden="true">*</span>
             </label>
             <textarea
               id="borrow-purpose"
@@ -731,11 +746,19 @@ export function BorrowCatalogView({
           </p>
           <button
             type="submit"
-            className="w-full sm:w-auto sm:min-w-[230px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] text-white text-sm font-semibold transition-colors shrink-0 tabular-nums"
+            disabled={isSubmitting}
+            className="w-full sm:w-auto sm:min-w-[230px] h-12 px-6 rounded-xl bg-[#0D7A6E] hover:bg-[#0A6359] disabled:opacity-65 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors shrink-0 tabular-nums"
           >
-            {selectedItems.length > 1
-              ? `ส่งใบคำขอยืม (${selectedItems.length} ชิ้น)`
-              : 'ส่งใบคำขอยืม'}
+            {isSubmitting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                กำลังส่งใบคำขอยืม...
+              </>
+            ) : selectedItems.length > 1 ? (
+              `ส่งใบคำขอยืม (${selectedItems.length} ชิ้น)`
+            ) : (
+              'ส่งใบคำขอยืม'
+            )}
           </button>
         </div>
       </form>

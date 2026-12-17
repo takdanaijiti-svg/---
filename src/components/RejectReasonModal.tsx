@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, XCircle } from 'lucide-react';
+import { Loader2, X, XCircle } from 'lucide-react';
 import { BorrowRequest, BorrowRequestItem } from '../types/equipment';
 
 interface RejectReasonModalProps {
@@ -7,6 +7,7 @@ interface RejectReasonModalProps {
     | { scope: 'request'; request: BorrowRequest }
     | { scope: 'item'; request: BorrowRequest; item: BorrowRequestItem }
     | null;
+  isSubmitting?: boolean;
   onClose: () => void;
   onConfirmReject: (reason: string) => void;
 }
@@ -20,6 +21,7 @@ const PRESET_REASONS = [
 
 export function RejectReasonModal({
   target,
+  isSubmitting = false,
   onClose,
   onConfirmReject,
 }: RejectReasonModalProps) {
@@ -139,9 +141,17 @@ export function RejectReasonModal({
             </button>
             <button
               type="submit"
-              className="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition-colors"
+              disabled={isSubmitting}
+              className="flex-1 h-11 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-65 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
             >
-              ยืนยันไม่อนุมัติ
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
+                  กำลังบันทึก...
+                </>
+              ) : (
+                'ยืนยันไม่อนุมัติ'
+              )}
             </button>
           </div>
         </form>
